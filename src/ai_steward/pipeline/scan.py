@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -331,6 +333,41 @@ def _is_binary(path: Path, byte_limit: int = _BINARY_HEURISTIC_BYTES) -> bool:
         return True  # unreadable — treat as binary
 
 
+def _path_glob_matches(path: Path, pattern: str) -> bool:
+    """Match a repository-relative path against a full glob on Python 3.12.
+
+    ``Path.full_match`` is not available until Python 3.13, while ai-steward
+    declares Python 3.12 support. This component-wise matcher preserves the
+    recursive semantics needed by scope patterns such as ``src/**/*.py``.
+    """
+    path_parts = tuple(os.path.normcase(part) for part in path.parts)
+    pattern_parts = tuple(
+        os.path.normcase(part)
+        for part in pattern.replace("\\", "/").strip("/").split("/")
+        if part
+    )
+
+    def match(path_index: int, pattern_index: int) -> bool:
+        if pattern_index == len(pattern_parts):
+            return path_index == len(path_parts)
+
+        component = pattern_parts[pattern_index]
+        if component == "**":
+            return (
+                match(path_index, pattern_index + 1)
+                or path_index < len(path_parts)
+                and match(path_index + 1, pattern_index)
+            )
+
+        return (
+            path_index < len(path_parts)
+            and fnmatchcase(path_parts[path_index], component)
+            and match(path_index + 1, pattern_index + 1)
+        )
+
+    return match(0, 0)
+
+
 def _collect_files(repo: Path, config: AiStewardConfig) -> dict[str, str]:
     """Read files within scope for the SCAN context window.
 
@@ -347,9 +384,10 @@ def _collect_files(repo: Path, config: AiStewardConfig) -> dict[str, str]:
             if not path.is_file():
                 continue
             rel = str(path.relative_to(repo))
-            # Use full_match() on the relative path — same reasoning as _parse_finding():
-            # path.match() silently fails for patterns like "tests/**/*.py" at depth > 1.
-            if any(Path(rel).full_match(b) for b in blocked):
+            rel_path = Path(rel)
+            # Match the complete repo-relative path. Path.match() silently fails
+            # for patterns such as "tests/**/*.py" at depth > 1.
+            if any(_path_glob_matches(rel_path, b) for b in blocked):
                 continue
             if not config.scope.allowed and _is_binary(path, config.binary_heuristic_bytes):
                 continue
@@ -477,15 +515,16 @@ def scan(
     # list, but the model can reason its way around that instruction. This is the
     # structural gate — not a hint.
     #
-    # Use full_match() on the repo-relative path. Path.match() has a known limitation
+    # Match the complete repo-relative path. Path.match() has a known limitation
     # with patterns like "src/**/*.py" — it only matches exactly one directory level
     # between "src/" and "*.py", silently rejecting files at depth 2+.
-    # full_match() (Python 3.12+) matches the full relative path correctly.
     rel_target = target.relative_to(repo)
-    if any(rel_target.full_match(b) for b in config.scope.blocked):
+    if any(_path_glob_matches(rel_target, b) for b in config.scope.blocked):
         logger.warning("SCAN proposed blocked file %s — rejected by scope", file_path)
         return None
-    if config.scope.allowed and not any(rel_target.full_match(p) for p in config.scope.allowed):
+    if config.scope.allowed and not any(
+        _path_glob_matches(rel_target, p) for p in config.scope.allowed
+    ):
         logger.warning("SCAN proposed out-of-scope file %s — rejected by scope", file_path)
         return None
 

@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install and validate
+        run: |
+          pip install -e ".[dev]" build
+          mypy src/
+          pytest
+      - name: Build and validate release metadata
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          pyproject_version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' pyproject.toml | head -n1)
+          cff_version=$(sed -n 's/^version: "\([^"]*\)".*/\1/p' CITATION.cff | head -n1)
+          zenodo_version=$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' .zenodo.json)
+          for pair in "pyproject.toml:$pyproject_version" "CITATION.cff:$cff_version" ".zenodo.json:$zenodo_version"; do
+            if [[ "${pair#*:}" != "$version" ]]; then
+              echo "${pair%%:*} does not match ${GITHUB_REF_NAME}" >&2
+              exit 1
+            fi
+          done
+          python -m build
+          cd dist
+          sha256sum * | sort > SHA256SUMS
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --verify-tag \
+            --title "AI Steward ${GITHUB_REF_NAME}" \
+            --notes-file CHANGELOG.md \
+            dist/*

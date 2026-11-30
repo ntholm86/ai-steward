@@ -1,0 +1,57 @@
+{
+  "title": "AI Steward",
+  "version": "0.1.0",
+  "language": "eng",
+  "description": "<p><strong>What this is.</strong> AI Steward is an autonomous code-improvement loop with structural accountability and a human review boundary. It reads a principal-held goal, proposes and applies one bounded change, verifies it, stages the result, and records an agent-authored trace beside externally captured LLM evidence.</p><p><strong>Release scope.</strong> v0.1.0 publishes the V1 implementation: bound-memory resolution, goal and learning readers, AEP-routed LLM calls, the SCAN/IMPLEMENT/VERIFY/RECORD path, staged review, and the REORIENT/GRADUATE/ESCALATE meta-cognitive phases. It includes Python 3.12-compatible scope enforcement, tests, type checking, and wheel/source artifacts.</p><p><strong>Research role.</strong> AI Steward is a bounded reference implementation of <a href='https://doi.org/10.5281/zenodo.24624324'>Principles of Earned Autonomy</a>. It uses <a href='https://doi.org/10.5281/zenodo.24624043'>Agent Evidence Proxy</a> for traffic evidence and integrates with <a href='https://doi.org/10.5281/zenodo.24624570'>Agent Context Memory</a>. It complements <a href='https://doi.org/10.5281/zenodo.24624743'>Agent Cognition Skills</a> as an executable implementation rather than a replacement.</p><p><strong>Evidence and limitations.</strong> V1 structural self-targeting and local tests are the release boundary. V2 conditions remain open: live multi-cycle execution with REORIENT firing, post-fix external-repository validation, live budget-cap validation, and compounding-error detection across at least three cycles. Calls routed through AEP are independently captured, but hidden model state, traffic bypassing the proxy, and client-side execution outside that boundary are not made observable. A captured call is evidence of traffic, not proof of reasoning correctness or complete autonomy safety.</p><p><strong>Canonical source.</strong> <a href='https://github.com/ntholm86/ai-steward'>GitHub repository</a>.</p>",
+  "creators": [
+    {
+      "name": "Holmager, Nils Wendelboe",
+      "orcid": "0009-0009-7157-9084"
+    }
+  ],
+  "upload_type": "software",
+  "license": "MIT",
+  "access_right": "open",
+  "keywords": [
+    "autonomous agents",
+    "AI governance",
+    "code improvement",
+    "evidence capture",
+    "human review",
+    "earned autonomy",
+    "large language models",
+    "AI Steward"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.5281/zenodo.24624324",
+      "relation": "isDerivedFrom",
+      "resource_type": "software",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "10.5281/zenodo.24624743",
+      "relation": "isSupplementedBy",
+      "resource_type": "software",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "10.5281/zenodo.24624570",
+      "relation": "isSupplementTo",
+      "resource_type": "software",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "10.5281/zenodo.24624043",
+      "relation": "isSupplementedBy",
+      "resource_type": "software",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "10.5281/zenodo.18417872",
+      "relation": "isSupplementTo",
+      "resource_type": "publication",
+      "scheme": "doi"
+    }
+  ]
+}

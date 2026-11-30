@@ -1,8 +1,10 @@
-# ai-steward
+# AI Steward
+
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24624976.svg)](https://doi.org/10.5281/zenodo.24624976)
 
 An autonomous code improvement loop with structural accountability.
 
-**Purpose 1 - Proof:** A reference implementation of [Principles of Earned Autonomy (PEA)](https://github.com/ntholm86/principles-of-earned-autonomy). It demonstrates that autonomous delegation can be structurally trustworthy through Observable Autonomy, captured by [Agent Evidence Proxy (AEP)](https://github.com/ntholm86/agent-evidence-proxy); Operator's Intent, held in the goal; and Convergence Is Silence, which stops when work is done.
+**Purpose 1 - Proof:** A bounded reference implementation of [Principles of Earned Autonomy (PEA)](https://github.com/ntholm86/principles-of-earned-autonomy). It separates operator-held intent, agent-authored trace, and LLM traffic captured through [Agent Evidence Proxy (AEP)](https://github.com/ntholm86/agent-evidence-proxy). It does not prove that generated reasoning is internally faithful or that unobserved execution channels are complete.
 
 **Purpose 2 - Tool:** Write a goal, run the loop, review the staged diff, then commit or discard. It works on any codebase. Cost is measured, not claimed (~$0.15 to $0.20 per cycle on claude-sonnet-4-5; Haiku is the V2 cost target).
 
@@ -38,11 +40,12 @@ An autonomous code improvement loop with structural accountability.
 └──────────────────────────────────┘
 ```
 
-Every cycle produces two records in the target repo's memory directory (see [Where memory lives](#where-memory-lives)):
+Every cycle is designed to produce two records in the target repo's memory directory when LLM calls traverse the configured proxy (see [Where memory lives](#where-memory-lives)):
 - `audit-trail.md` — the agent's reasoning (what it proposed and why)
-- `evidence/<ulid>.jsonl` — the harness-captured LLM evidence (independent, unmodifiable)
+- `evidence/<ulid>.jsonl` — proxy-captured LLM evidence, independent of the agent's authorship and hash-linked
 
-The agent cannot claim it did something it did not do.
+The ledger can challenge agent self-report for captured calls. It does not cover
+traffic that bypasses the proxy or client-side work outside its declared boundary.
 
 ## Where memory lives
 
@@ -93,14 +96,14 @@ The loop proposes one change, applies it, verifies tests pass, and stages the di
 - Meta-cognitive layer implemented and auto-triggered: REORIENT, GRADUATE, ESCALATE
 - Observable Autonomy structural: harness sessions co-located with the trail in the repository's memory (`.acm/` or its bound scope)
 - Operator's Intent structural: SCAN reads the memory's `goal.md` before every proposal
-- 187 tests, mypy-clean, CI on GitHub Actions
+- 218 tests in the v0.1.0 release candidate, mypy-clean, CI on GitHub Actions
 - Cost baseline: ~$0.15–0.20/cycle (SCAN + IMPLEMENT + REFLECT, claude-sonnet-4-5)
 
 **V2 (in progress)** — four closing conditions, from the GRADUATE-generated proposal: live multi-cycle run with REORIENT firing; external repo run post deletion-guard fix; cost-cap enforcement validated live; compounding-error detection across N≥3 cycles.
 
 ## Observable Autonomy
 
-The harness proxy writes the session ledger **before** the LLM response is processed. The agent cannot selectively omit calls, retroactively modify evidence, or claim a reasoning path it did not take. The trail entry (agent-authored) and the JSONL session (harness-captured) are co-located but distinct — two trust levels, one directory.
+The proxy writes each captured session entry **before** releasing the buffered response. Calls routed through it are captured independently of the agent's choice to record them. The trail entry (agent-authored) and JSONL session (proxy-captured) are co-located but distinct — two trust levels, one directory.
 
 ```
 .acm/                     ← legacy in-repo memory (bound repos: <memory>/repositories/<id>/)
@@ -113,11 +116,16 @@ The harness proxy writes the session ledger **before** the LLM response is proce
 
 ```bash
 pip install -e ".[dev]"
-pytest          # 187 tests
+pytest          # 218 tests in v0.1.0
 mypy src/       # type-check
 ```
 
 CI runs both on push via `.github/workflows/ci.yml`.
+
+## Citation
+
+Use [CITATION.cff](./CITATION.cff). The v0.1.0 archive is
+[10.5281/zenodo.24624976](https://doi.org/10.5281/zenodo.24624976).
 
 ---
 

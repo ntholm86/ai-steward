@@ -1,0 +1,70 @@
+cff-version: 1.2.0
+message: "If you use AI Steward, please cite it as below."
+type: software
+title: "AI Steward"
+abstract: >
+  AI Steward is an autonomous code-improvement loop that reads a
+  principal-held goal, proposes and applies one change, verifies it, stages the
+  result for human review, and records agent-authored trace beside externally
+  captured LLM evidence. It implements a bounded V1 reference path for the
+  Principles of Earned Autonomy and integrates with Agent Evidence Proxy and
+  Agent Context Memory. The v0.1.0 release covers V1 structure and local tests;
+  V2 live multi-cycle, external-repository, cost-cap, and compounding-error
+  validation remain open. Captured LLM traffic is evidence of what crossed the
+  proxy, not proof of internal reasoning correctness or complete execution
+  coverage.
+authors:
+  - family-names: Holmager
+    given-names: Nils Wendelboe
+    orcid: "https://orcid.org/0009-0009-7157-9084"
+repository-code: "https://github.com/ntholm86/ai-steward"
+license: MIT
+version: "0.1.0"
+date-released: "2026-11-28"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.24624976"
+    description: "Zenodo deposit reserved for AI Steward v0.1.0"
+keywords:
+  - autonomous agents
+  - AI governance
+  - code improvement
+  - evidence capture
+  - human review
+  - earned autonomy
+  - large language models
+references:
+  - type: software
+    title: "Principles of Earned Autonomy: A Governance Framework for Autonomous Agents"
+    authors:
+      - family-names: Holmager
+        given-names: Nils Wendelboe
+    doi: "10.5281/zenodo.24624324"
+    repository-code: "https://github.com/ntholm86/principles-of-earned-autonomy"
+  - type: software
+    title: "Agent Cognition Skills (ACS)"
+    authors:
+      - family-names: Holmager
+        given-names: Nils Wendelboe
+    doi: "10.5281/zenodo.24624743"
+    repository-code: "https://github.com/ntholm86/agent-cognition-skills"
+  - type: software
+    title: "Agent Context Memory (ACM): A Governance-First Specification"
+    authors:
+      - family-names: Holmager
+        given-names: Nils Wendelboe
+    doi: "10.5281/zenodo.24624570"
+    repository-code: "https://github.com/ntholm86/agent-context-memory"
+  - type: software
+    title: "Agent Evidence Proxy (AEP)"
+    authors:
+      - family-names: Holmager
+        given-names: Nils Wendelboe
+    doi: "10.5281/zenodo.24624043"
+    repository-code: "https://github.com/ntholm86/agent-evidence-proxy"
+  - type: article
+    title: "Augmented Individual Intelligence (AII): A New Mode of Hybrid Human-AI Cognition"
+    authors:
+      - family-names: Holmager
+        given-names: Nils Wendelboe
+    doi: "10.5281/zenodo.18417872"
