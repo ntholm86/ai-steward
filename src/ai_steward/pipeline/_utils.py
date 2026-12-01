@@ -62,7 +62,7 @@ def _truncate_goal(text: str, char_limit: int) -> str:
 
 
 def _load_goal(repo: Path, budget_chars: int = 3000) -> str:
-    """Load goal.md (or legacy vision.md), truncated to budget.
+    """Load goal.md, truncated to budget.
 
     Bounded-marker files deliver the current mandate; unmarked files keep the
     historical tail + section-boundary behavior.
@@ -72,12 +72,8 @@ def _load_goal(repo: Path, budget_chars: int = 3000) -> str:
     then the repository goal, each with half the budget.
     """
     scope = resolve_scope(repo)
-    repo_text: str | None = None
-    for name in ("goal.md", "vision.md"):
-        dest_file = scope.dir / name
-        if dest_file.exists():
-            repo_text = dest_file.read_text(encoding="utf-8")
-            break
+    goal_file = scope.dir / "goal.md"
+    repo_text = goal_file.read_text(encoding="utf-8") if goal_file.exists() else None
 
     memory_text: str | None = None
     if scope.bound and scope.memory_root is not None:
@@ -97,12 +93,12 @@ def _load_goal(repo: Path, budget_chars: int = 3000) -> str:
     return "\n\n---\n\n".join(sections)
 
 
-def _load_current_orientation(repo: Path) -> str:
-    """Load the current learning.md (the synthesis REORIENT writes) if it exists."""
-    orientation_file = acm_dir(repo) / "learning.md"
-    if not orientation_file.exists():
+def _load_current_learning(repo: Path) -> str:
+    """Load the current learning.md (the synthesis LEARN writes) if it exists."""
+    learning_file = acm_dir(repo) / "learning.md"
+    if not learning_file.exists():
         return "[No learning.md found]"
-    return orientation_file.read_text(encoding="utf-8")
+    return learning_file.read_text(encoding="utf-8")
 
 
 def _load_learning(repo: Path, budget_chars: int = 20000) -> str:

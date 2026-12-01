@@ -1,4 +1,4 @@
-"""SCAN phase — one Anthropic LLM call via harness.
+"""EXAMINE phase — one Anthropic LLM call via harness.
 
 Combines ANALYZE and PROPOSE: asks the model to identify one improvement
 AND describe the specific change in a single prompt. Returns a Finding,
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_BASE_SYSTEM_PROMPT = _prompts.SCAN_SYSTEM
+_BASE_SYSTEM_PROMPT = _prompts.EXAMINE_SYSTEM
 
 
 # Additional examination guidance injected per operator-configured lens.
@@ -67,7 +67,7 @@ _BUILTIN_LENSES = frozenset({"mandate", "examination"})
 
 
 def _build_system_prompt(lenses: list[str]) -> str:
-    """Build the SCAN system prompt, injecting guidance for operator-configured lenses.
+    """Build the EXAMINE system prompt, injecting guidance for operator-configured lenses.
 
     'mandate' and 'examination' are built-in lenses that correspond to Steps 1 and 2
     in the base prompt — no injection needed. Any other lens name in `lenses` that
@@ -235,13 +235,13 @@ def _collect_parent_goals(repo: Path, scope_depth: int) -> list[tuple[str, str]]
     return parents
 
 
-def _load_orient_context(
+def _load_learning_context(
     repo: Path,
     learning_budget_chars: int = 5000,
     head_budget_chars: int = 2000,
     rules_budget_chars: int = 3000,
 ) -> str | None:
-    """Load repo-scoped ORIENT context: learning.md and generated/trail-markers.md.
+    """Load repo-scoped learning context: learning.md and generated/trail-markers.md.
 
     learning.md is extracted in two guaranteed parts:
 
@@ -254,7 +254,7 @@ def _load_orient_context(
        capped at rules_budget_chars (default 3000). Rules live at the END of
        learning.md.  In the current file they begin at char 5681.  The
        previous 1000-char head window delivered NONE of them — the model was
-       operating without its operational constraints in every SCAN call.
+       operating without its operational constraints in every EXAMINE call.
        Explicit header-targeted extraction makes delivery invariant to file
        length.
 
@@ -262,7 +262,7 @@ def _load_orient_context(
     the tail is most relevant (most recent markers last). Budget controlled
     by learning_budget_chars (default 5000 — covers ~30 recent markers).
 
-    Budget: orientation head ≤ head_budget_chars; operational rules ≤
+    Budget: learning head ≤ head_budget_chars; operational rules ≤
     rules_budget_chars; learning tail ≤ learning_budget_chars. All three are
     operator-configurable via .ai-steward.yaml. Returns None if neither file
     exists.
@@ -270,17 +270,17 @@ def _load_orient_context(
     _RULES_MARKER = "## Active operational rules"
     sections: list[str] = []
     memory_dir = acm_dir(repo)
-    orientation = memory_dir / "learning.md"
-    if orientation.is_file():
+    learning = memory_dir / "learning.md"
+    if learning.is_file():
         try:
-            text = orientation.read_text(encoding="utf-8", errors="ignore")
+            text = learning.read_text(encoding="utf-8", errors="ignore")
             # 1. Arc-claims: head of file.
             head = (
                 text[:head_budget_chars] + "\n[... truncated ...]"
                 if len(text) > head_budget_chars
                 else text
             )
-            sections.append(f"### Current orientation:\n\n{head}")
+            sections.append(f"### Current learning:\n\n{head}")
             # 2. Operational rules: always extracted by section header.
             rules_idx = text.find(_RULES_MARKER)
             if rules_idx >= 0:
@@ -322,7 +322,7 @@ def _is_binary(path: Path, byte_limit: int = _BINARY_HEURISTIC_BYTES) -> bool:
     """Return True if path appears to be a binary file.
 
     Uses the NUL-byte heuristic (same as git): if the first byte_limit bytes
-    contain a NUL byte the file is treated as binary and excluded from SCAN
+    contain a NUL byte the file is treated as binary and excluded from EXAMINE
     context. byte_limit is operator-configurable via binary_heuristic_bytes.
     """
     try:
@@ -336,7 +336,7 @@ _path_glob_matches = path_matches
 
 
 def _collect_files(repo: Path, config: AiStewardConfig) -> dict[str, str]:
-    """Read files within scope for the SCAN context window.
+    """Read files within scope for the EXAMINE context window.
 
     Returns {relative_path: content}. Respects scope.allowed and
     scope.blocked glob patterns. Defaults to **/* (all text files) if
@@ -371,12 +371,12 @@ def _collect_files(repo: Path, config: AiStewardConfig) -> dict[str, str]:
     return files
 
 
-def scan(
+def examine(
     repo: Path,
     config: AiStewardConfig,
     client: anthropic.Anthropic | None = None,
 ) -> Finding | None:
-    """Run the SCAN phase.
+    """Run the EXAMINE phase.
 
     Args:
         repo: Repository root.
@@ -403,11 +403,11 @@ def scan(
         scope_depth=config.acm_scope_depth,
         budget_chars=config.goal_budget_chars,
     )
-    orient = _load_orient_context(
+    learning = _load_learning_context(
         repo,
         learning_budget_chars=config.learning_budget_chars,
-        head_budget_chars=config.orient_head_budget_chars,
-        rules_budget_chars=config.orient_rules_budget_chars,
+        head_budget_chars=config.learning_head_budget_chars,
+        rules_budget_chars=config.learning_rules_budget_chars,
     )
 
     parts: list[str] = []
@@ -415,8 +415,8 @@ def scan(
         parts.append(
             f"Operator's Intent (operator goal — higher scope governs):\n\n{goal}"
         )
-    if orient:
-        parts.append(orient)
+    if learning:
+        parts.append(learning)
     parts.append(
         f"Repository files:\n\n{file_list}\n\n"
         + ("Identify one improvement that advances the stated goal."
@@ -426,7 +426,7 @@ def scan(
 
     message = client.messages.create(
         model=config.models.analyze,
-        max_tokens=config.max_tokens_scan,
+        max_tokens=config.max_tokens_examine,
         system=_build_system_prompt(config.lenses),
         messages=[
             {
@@ -487,12 +487,12 @@ def scan(
     # between "src/" and "*.py", silently rejecting files at depth 2+.
     rel_target = target.relative_to(repo)
     if any(_path_glob_matches(rel_target, b) for b in config.scope.blocked):
-        logger.warning("SCAN proposed blocked file %s — rejected by scope", file_path)
+        logger.warning("EXAMINE proposed blocked file %s — rejected by scope", file_path)
         return None
     if config.scope.allowed and not any(
         _path_glob_matches(rel_target, p) for p in config.scope.allowed
     ):
-        logger.warning("SCAN proposed out-of-scope file %s — rejected by scope", file_path)
+        logger.warning("EXAMINE proposed out-of-scope file %s — rejected by scope", file_path)
         return None
 
     # Guard: reject if the model's own check confirms the change is already implemented.

@@ -164,7 +164,7 @@ def test_all_lm_calls_in_one_iteration_share_x_harness_session(tmp_path: Path) -
     """All anthropic_client() calls within one harness_session() send the same
     X-Harness-Session — the client precondition for one iteration = one file.
 
-    SCAN, IMPLEMENT, and REFLECT each call anthropic_client().  They must all
+    EXAMINE, ACT, and REFLECT each call anthropic_client().  They must all
     send the same grouping token so the proxy can route them into one file.
     """
     config = HarnessConfig()
@@ -172,8 +172,8 @@ def test_all_lm_calls_in_one_iteration_share_x_harness_session(tmp_path: Path) -
         mock_cls.return_value = MagicMock()
         with spend_guard(lambda: 1.0), harness_session(tmp_path, config) as ctx:
             run_id = ctx["run_id"]
-            anthropic_client(config)  # SCAN
-            anthropic_client(config)  # IMPLEMENT
+            anthropic_client(config)  # EXAMINE
+            anthropic_client(config)  # ACT
             anthropic_client(config)  # REFLECT
 
     assert mock_cls.call_count == 3
@@ -201,7 +201,7 @@ def test_one_session_file_per_iteration_when_proxy_groups_by_run_id(tmp_path: Pa
         run_id = ctx["run_id"]
         evidence_dir = tmp_path / ".acm" / "evidence"
         evidence_dir.mkdir(parents=True)
-        # Simulate proxy grouping all 3 calls (SCAN+IMPLEMENT+REFLECT) into one file.
+        # Simulate proxy grouping all 3 calls (EXAMINE+ACT+REFLECT) into one file.
         entries = [{"sid": run_id, "seq": i, "v": 1} for i in range(3)]
         (evidence_dir / f"{run_id}.jsonl").write_text(
             "\n".join(json.dumps(e) for e in entries) + "\n",

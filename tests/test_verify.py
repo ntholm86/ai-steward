@@ -16,7 +16,7 @@ from ai_steward.rollback import rollback_file
 _V1_MODELS = ModelAssignment(
     analyze="claude-haiku-4-5",
     propose="claude-haiku-4-5",
-    implement="claude-haiku-4-5",
+    act="claude-haiku-4-5",
     verify="claude-haiku-4-5",
     judge="claude-haiku-4-5",
 )

@@ -1,4 +1,4 @@
-"""Tests for SCAN phase.
+"""Tests for EXAMINE phase.
 
 All tests use a mock Anthropic client — no real LLM calls, no anthropic
 package required to run the suite.
@@ -12,11 +12,11 @@ import pytest
 
 from ai_steward.config import AiStewardConfig, ModelAssignment, ScopeConfig
 from ai_steward.pipeline import Finding
-from ai_steward.pipeline.scan import (
+from ai_steward.pipeline.examine import (
     _collect_files,
-    _load_orient_context,
+    _load_learning_context,
     _load_scope_context,
-    scan,
+    examine,
 )
 
 # ---------------------------------------------------------------------------
@@ -26,7 +26,7 @@ from ai_steward.pipeline.scan import (
 _V1_MODELS = ModelAssignment(
     analyze="claude-haiku-4-5",
     propose="claude-haiku-4-5",
-    implement="claude-haiku-4-5",
+    act="claude-haiku-4-5",
     verify="claude-haiku-4-5",
     judge="claude-haiku-4-5",
 )
@@ -54,11 +54,11 @@ def _mock_client(response: dict, input_tokens: int = 0, output_tokens: int = 0) 
 
 
 # ---------------------------------------------------------------------------
-# scan — valid finding
+# examine — valid finding
 # ---------------------------------------------------------------------------
 
 
-def test_scan_returns_finding_on_valid_response(tmp_path: Path) -> None:
+def test_examine_returns_finding_on_valid_response(tmp_path: Path) -> None:
     (tmp_path / "utils.py").write_text("import os\nimport sys\n\nx = 1\n")
     config = _make_config(tmp_path)
     client = _mock_client({
@@ -69,7 +69,7 @@ def test_scan_returns_finding_on_valid_response(tmp_path: Path) -> None:
         "risk": "low",
     })
 
-    result = scan(tmp_path, config, client=client)
+    result = examine(tmp_path, config, client=client)
 
     assert isinstance(result, Finding)
     assert result.file == "utils.py"
@@ -78,7 +78,7 @@ def test_scan_returns_finding_on_valid_response(tmp_path: Path) -> None:
     client.messages.create.assert_called_once()
 
 
-def test_scan_extracts_blind_spot_when_present(tmp_path: Path) -> None:
+def test_examine_extracts_blind_spot_when_present(tmp_path: Path) -> None:
     (tmp_path / "utils.py").write_text("import os\n\nx = 1\n")
     config = _make_config(tmp_path)
     client = _mock_client({
@@ -90,27 +90,27 @@ def test_scan_extracts_blind_spot_when_present(tmp_path: Path) -> None:
         "blind_spot": "Did not examine test files for os usage",
     })
 
-    result = scan(tmp_path, config, client=client)
+    result = examine(tmp_path, config, client=client)
 
     assert isinstance(result, Finding)
     assert result.blind_spot == "Did not examine test files for os usage"
 
 
 # ---------------------------------------------------------------------------
-# scan — None paths
+# examine — None paths
 # ---------------------------------------------------------------------------
 
 
-def test_scan_returns_none_when_model_says_nothing(tmp_path: Path) -> None:
+def test_examine_returns_none_when_model_says_nothing(tmp_path: Path) -> None:
     (tmp_path / "clean.py").write_text("x = 1\n")
     config = _make_config(tmp_path)
 
-    result = scan(tmp_path, config, client=_mock_client({"nothing": True}))
+    result = examine(tmp_path, config, client=_mock_client({"nothing": True}))
 
     assert result is None
 
 
-def test_scan_returns_none_on_invalid_json(tmp_path: Path) -> None:
+def test_examine_returns_none_on_invalid_json(tmp_path: Path) -> None:
     (tmp_path / "f.py").write_text("x = 1\n")
     config = _make_config(tmp_path)
     block = MagicMock()
@@ -120,16 +120,16 @@ def test_scan_returns_none_on_invalid_json(tmp_path: Path) -> None:
     client = MagicMock()
     client.messages.create.return_value = message
 
-    result = scan(tmp_path, config, client=client)
+    result = examine(tmp_path, config, client=client)
 
     assert result is None
 
 
-def test_scan_skips_high_risk_finding(tmp_path: Path) -> None:
+def test_examine_skips_high_risk_finding(tmp_path: Path) -> None:
     (tmp_path / "core.py").write_text("x = 1\n")
     config = _make_config(tmp_path)
 
-    result = scan(tmp_path, config, client=_mock_client({
+    result = examine(tmp_path, config, client=_mock_client({
         "file": "core.py",
         "description": "Rewrite the module",
         "proposed_change": "# everything rewritten",
@@ -140,11 +140,11 @@ def test_scan_skips_high_risk_finding(tmp_path: Path) -> None:
     assert result is None
 
 
-def test_scan_returns_none_if_file_not_in_repo(tmp_path: Path) -> None:
+def test_examine_returns_none_if_file_not_in_repo(tmp_path: Path) -> None:
     (tmp_path / "real.py").write_text("x = 1\n")
     config = _make_config(tmp_path)
 
-    result = scan(tmp_path, config, client=_mock_client({
+    result = examine(tmp_path, config, client=_mock_client({
         "file": "nonexistent.py",
         "description": "Fix something",
         "proposed_change": "x = 2",
@@ -155,7 +155,7 @@ def test_scan_returns_none_if_file_not_in_repo(tmp_path: Path) -> None:
     assert result is None
 
 
-def test_scan_rejects_blocked_file_proposal(tmp_path: Path) -> None:
+def test_examine_rejects_blocked_file_proposal(tmp_path: Path) -> None:
     """Model must not be able to propose a file that is in scope.blocked."""
     src = tmp_path / "src"
     src.mkdir()
@@ -168,7 +168,7 @@ def test_scan_rejects_blocked_file_proposal(tmp_path: Path) -> None:
         scope=ScopeConfig(allowed=["src/**/*.py"], blocked=["tests/**"]),
     )
 
-    result = scan(tmp_path, config, client=_mock_client({
+    result = examine(tmp_path, config, client=_mock_client({
         "file": "tests/test_utils.py",
         "description": "Add test coverage",
         "proposed_change": "Add a new test function",
@@ -179,7 +179,7 @@ def test_scan_rejects_blocked_file_proposal(tmp_path: Path) -> None:
     assert result is None
 
 
-def test_scan_rejects_out_of_allowed_scope_proposal(tmp_path: Path) -> None:
+def test_examine_rejects_out_of_allowed_scope_proposal(tmp_path: Path) -> None:
     """Model must not be able to propose a file outside scope.allowed."""
     src = tmp_path / "src"
     src.mkdir()
@@ -190,7 +190,7 @@ def test_scan_rejects_out_of_allowed_scope_proposal(tmp_path: Path) -> None:
         scope=ScopeConfig(allowed=["src/**/*.py"]),
     )
 
-    result = scan(tmp_path, config, client=_mock_client({
+    result = examine(tmp_path, config, client=_mock_client({
         "file": "outside.py",
         "description": "Fix something",
         "proposed_change": "y = 3",
@@ -201,7 +201,7 @@ def test_scan_rejects_out_of_allowed_scope_proposal(tmp_path: Path) -> None:
     assert result is None
 
 
-def test_scan_accepts_deep_nested_allowed_file(tmp_path: Path) -> None:
+def test_examine_accepts_deep_nested_allowed_file(tmp_path: Path) -> None:
     """Files at depth > 1 within an allowed glob must pass the scope gate.
 
     Regression test for Path.match() bug: 'src/**/*.py' only matched
@@ -216,7 +216,7 @@ def test_scan_accepts_deep_nested_allowed_file(tmp_path: Path) -> None:
         scope=ScopeConfig(allowed=["src/**/*.py"]),
     )
 
-    result = scan(tmp_path, config, client=_mock_client({
+    result = examine(tmp_path, config, client=_mock_client({
         "file": "src/pkg/sub/module.py",
         "description": "Add type hints",
         "proposed_change": "x: int = 1\n",
@@ -230,12 +230,12 @@ def test_scan_accepts_deep_nested_allowed_file(tmp_path: Path) -> None:
     assert result.file == "src/pkg/sub/module.py"
 
 
-def test_scan_returns_none_if_no_files_in_scope(tmp_path: Path) -> None:
+def test_examine_returns_none_if_no_files_in_scope(tmp_path: Path) -> None:
     # No .py files — _collect_files returns empty dict, no LLM call made.
     config = _make_config(tmp_path)
     client = MagicMock()
 
-    result = scan(tmp_path, config, client=client)
+    result = examine(tmp_path, config, client=client)
 
     assert result is None
     client.messages.create.assert_not_called()
@@ -287,12 +287,12 @@ def test_collect_files_blocked_deep_pattern_excludes_nested_files(tmp_path: Path
 
 
 # ---------------------------------------------------------------------------
-# Directed SCAN — Operator's Intent injection
+# Directed EXAMINE — Operator's Intent injection
 # ---------------------------------------------------------------------------
 
 
-def test_scan_includes_goal_when_present(tmp_path: Path) -> None:
-    """SCAN prompt must include goal content when .acm/goal.md exists."""
+def test_examine_includes_goal_when_present(tmp_path: Path) -> None:
+    """EXAMINE prompt must include goal content when .acm/goal.md exists."""
     (tmp_path / "utils.py").write_text("import os\nx = 1\n")
     (tmp_path / ".acm").mkdir()
     (tmp_path / ".acm" / "goal.md").write_text(
@@ -307,7 +307,7 @@ def test_scan_includes_goal_when_present(tmp_path: Path) -> None:
         "risk": "low",
     })
 
-    scan(tmp_path, config, client=client)
+    examine(tmp_path, config, client=client)
 
     call_kwargs = client.messages.create.call_args
     user_content = call_kwargs[1]["messages"][0]["content"]
@@ -315,8 +315,8 @@ def test_scan_includes_goal_when_present(tmp_path: Path) -> None:
     assert "Build a fast reliable pipeline." in user_content
 
 
-def test_scan_works_without_goal(tmp_path: Path) -> None:
-    """SCAN falls back gracefully when no goal.md exists."""
+def test_examine_works_without_goal(tmp_path: Path) -> None:
+    """EXAMINE falls back gracefully when no goal.md exists."""
     (tmp_path / "utils.py").write_text("import os\nx = 1\n")
     config = _make_config(tmp_path)
     client = _mock_client({
@@ -327,7 +327,7 @@ def test_scan_works_without_goal(tmp_path: Path) -> None:
         "risk": "low",
     })
 
-    result = scan(tmp_path, config, client=client)
+    result = examine(tmp_path, config, client=client)
 
     assert isinstance(result, Finding)
     call_kwargs = client.messages.create.call_args
@@ -335,7 +335,7 @@ def test_scan_works_without_goal(tmp_path: Path) -> None:
     assert "Operator's Intent" not in user_content
 
 
-def test_scan_truncates_long_goal(tmp_path: Path) -> None:
+def test_examine_truncates_long_goal(tmp_path: Path) -> None:
     """Goal takes the tail when over budget — most recent content is preserved."""
     (tmp_path / "utils.py").write_text("x = 1\n")
     (tmp_path / ".acm").mkdir()
@@ -347,7 +347,7 @@ def test_scan_truncates_long_goal(tmp_path: Path) -> None:
     config = _make_config(tmp_path)
     client = _mock_client({"nothing": True})
 
-    scan(tmp_path, config, client=client)
+    examine(tmp_path, config, client=client)
 
     call_kwargs = client.messages.create.call_args
     user_content = call_kwargs[1]["messages"][0]["content"]
@@ -356,7 +356,7 @@ def test_scan_truncates_long_goal(tmp_path: Path) -> None:
     assert "OLD: " + "A" * 2000 not in user_content
 
 
-def test_scan_truncation_starts_at_section_boundary(tmp_path: Path) -> None:
+def test_examine_truncation_starts_at_section_boundary(tmp_path: Path) -> None:
     """When goal has dated sections, truncation starts at the nearest heading."""
     (tmp_path / "utils.py").write_text("x = 1\n")
     (tmp_path / ".acm").mkdir()
@@ -368,7 +368,7 @@ def test_scan_truncation_starts_at_section_boundary(tmp_path: Path) -> None:
     config = _make_config(tmp_path)
     client = _mock_client({"nothing": True})
 
-    scan(tmp_path, config, client=client)
+    examine(tmp_path, config, client=client)
 
     call_kwargs = client.messages.create.call_args
     user_content = call_kwargs[1]["messages"][0]["content"]
@@ -378,7 +378,7 @@ def test_scan_truncation_starts_at_section_boundary(tmp_path: Path) -> None:
     assert "## 2026-05-14 — Old section" not in user_content
 
 
-def test_scan_bounded_goal_markers_deliver_mandate_not_history(tmp_path: Path) -> None:
+def test_examine_bounded_goal_markers_deliver_mandate_not_history(tmp_path: Path) -> None:
     """A goal with bounded markers delivers the current mandate, not the history tail."""
     (tmp_path / "utils.py").write_text("x = 1\n")
     (tmp_path / ".acm").mkdir()
@@ -395,7 +395,7 @@ def test_scan_bounded_goal_markers_deliver_mandate_not_history(tmp_path: Path) -
     config = _make_config(tmp_path)
     client = _mock_client({"nothing": True})
 
-    scan(tmp_path, config, client=client)
+    examine(tmp_path, config, client=client)
 
     user_content = client.messages.create.call_args[1]["messages"][0]["content"]
     assert "MANDATE: the current operator direction lives here." in user_content
@@ -403,7 +403,7 @@ def test_scan_bounded_goal_markers_deliver_mandate_not_history(tmp_path: Path) -
     assert "Superseded section" not in user_content
 
 
-def test_scan_bounded_goal_over_budget_is_head_truncated(tmp_path: Path) -> None:
+def test_examine_bounded_goal_over_budget_is_head_truncated(tmp_path: Path) -> None:
     """An oversized bounded mandate is head-truncated, not replaced by history."""
     (tmp_path / "utils.py").write_text("x = 1\n")
     (tmp_path / ".acm").mkdir()
@@ -419,7 +419,7 @@ def test_scan_bounded_goal_over_budget_is_head_truncated(tmp_path: Path) -> None
     config = _make_config(tmp_path)
     client = _mock_client({"nothing": True})
 
-    scan(tmp_path, config, client=client)
+    examine(tmp_path, config, client=client)
 
     user_content = client.messages.create.call_args[1]["messages"][0]["content"]
     assert "bounded current goal truncated to budget" in user_content
@@ -432,8 +432,8 @@ def test_scan_bounded_goal_over_budget_is_head_truncated(tmp_path: Path) -> None
 # ---------------------------------------------------------------------------
 
 
-def test_scan_includes_parent_scope_goal(tmp_path: Path) -> None:
-    """Parent .acm/goal.md is included in the SCAN prompt as higher-scope mandate."""
+def test_examine_includes_parent_scope_goal(tmp_path: Path) -> None:
+    """Parent .acm/goal.md is included in the EXAMINE prompt as higher-scope mandate."""
     repo = tmp_path / "myrepo"
     repo.mkdir()
     (repo / "utils.py").write_text("x = 1\n")
@@ -453,7 +453,7 @@ def test_scan_includes_parent_scope_goal(tmp_path: Path) -> None:
         "risk": "low",
     })
 
-    scan(repo, config, client=client)
+    examine(repo, config, client=client)
 
     user_content = client.messages.create.call_args[1]["messages"][0]["content"]
     assert "Workspace goal." in user_content
@@ -461,7 +461,7 @@ def test_scan_includes_parent_scope_goal(tmp_path: Path) -> None:
     assert "Higher-scope mandate" in user_content
 
 
-def test_scan_stops_at_acm_root_marker(tmp_path: Path) -> None:
+def test_examine_stops_at_acm_root_marker(tmp_path: Path) -> None:
     """Traversal stops at .acm-root marker; goal above it is NOT included."""
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -491,7 +491,7 @@ def test_scan_stops_at_acm_root_marker(tmp_path: Path) -> None:
         "risk": "low",
     })
 
-    scan(repo, config, client=client)
+    examine(repo, config, client=client)
 
     user_content = client.messages.create.call_args[1]["messages"][0]["content"]
     assert "Workspace goal." in user_content
@@ -499,7 +499,7 @@ def test_scan_stops_at_acm_root_marker(tmp_path: Path) -> None:
     assert "Org goal MUST NOT APPEAR." not in user_content
 
 
-def test_scan_returns_none_when_change_already_exists(tmp_path: Path) -> None:
+def test_examine_returns_none_when_change_already_exists(tmp_path: Path) -> None:
     """already_exists_check quotes text found in the file → false-positive rejected."""
     (tmp_path / "utils.py").write_text("def handle(x):\n    if x is None:\n        return 0\n    return x\n")
     config = _make_config(tmp_path)
@@ -512,12 +512,12 @@ def test_scan_returns_none_when_change_already_exists(tmp_path: Path) -> None:
         "already_exists_check": "if x is None:",
     })
 
-    result = scan(tmp_path, config, client=client)
+    result = examine(tmp_path, config, client=client)
 
     assert result is None
 
 
-def test_scan_proceeds_when_already_exists_check_is_not_found(tmp_path: Path) -> None:
+def test_examine_proceeds_when_already_exists_check_is_not_found(tmp_path: Path) -> None:
     """already_exists_check = 'not found' → proposal is genuine, proceeds normally."""
     (tmp_path / "utils.py").write_text("def handle(x):\n    return x\n")
     config = _make_config(tmp_path)
@@ -530,7 +530,7 @@ def test_scan_proceeds_when_already_exists_check_is_not_found(tmp_path: Path) ->
         "already_exists_check": "not found",
     })
 
-    result = scan(tmp_path, config, client=client)
+    result = examine(tmp_path, config, client=client)
 
     assert isinstance(result, Finding)
 
@@ -569,7 +569,7 @@ def test_collect_files_default_scope_excludes_binary_files(tmp_path: Path) -> No
 # ---------------------------------------------------------------------------
 
 
-def test_scan_includes_orientation_in_context(tmp_path: Path) -> None:
+def test_examine_includes_learning_in_context(tmp_path: Path) -> None:
     """learning.md content appears in user_content when the file exists."""
     (tmp_path / "utils.py").write_text("x = 1\n")
     (tmp_path / ".acm").mkdir()
@@ -579,14 +579,14 @@ def test_scan_includes_orientation_in_context(tmp_path: Path) -> None:
     config = _make_config(tmp_path)
     client = _mock_client({"nothing": True})
 
-    scan(tmp_path, config, client=client)
+    examine(tmp_path, config, client=client)
 
     user_content = client.messages.create.call_args[1]["messages"][0]["content"]
-    assert "Current orientation:" in user_content
+    assert "Current learning:" in user_content
     assert "Claim: the loop is working." in user_content
 
 
-def test_scan_includes_learning_in_context(tmp_path: Path) -> None:
+def test_examine_includes_trail_markers_in_context(tmp_path: Path) -> None:
     """trail-markers.md tail content appears in user_content when the file exists."""
     (tmp_path / "utils.py").write_text("x = 1\n")
     (tmp_path / ".acm" / "generated").mkdir(parents=True)
@@ -596,15 +596,15 @@ def test_scan_includes_learning_in_context(tmp_path: Path) -> None:
     config = _make_config(tmp_path)
     client = _mock_client({"nothing": True})
 
-    scan(tmp_path, config, client=client)
+    examine(tmp_path, config, client=client)
 
     user_content = client.messages.create.call_args[1]["messages"][0]["content"]
     assert "Learning surface" in user_content
     assert "**[!REALIZATION]** The loop converges." in user_content
 
 
-def test_scan_skips_missing_orient_files(tmp_path: Path) -> None:
-    """SCAN succeeds normally when learning.md and learning.md are absent."""
+def test_examine_skips_missing_orient_files(tmp_path: Path) -> None:
+    """EXAMINE succeeds normally when learning.md and learning.md are absent."""
     (tmp_path / "utils.py").write_text("x = 1\n")
     config = _make_config(tmp_path)
     client = _mock_client({
@@ -615,56 +615,56 @@ def test_scan_skips_missing_orient_files(tmp_path: Path) -> None:
         "risk": "low",
     })
 
-    result = scan(tmp_path, config, client=client)
+    result = examine(tmp_path, config, client=client)
 
     assert isinstance(result, Finding)
     user_content = client.messages.create.call_args[1]["messages"][0]["content"]
-    assert "Current orientation" not in user_content
+    assert "Current learning" not in user_content
     assert "Learning surface" not in user_content
 
 
-def test_scan_delivers_operational_rules_beyond_head_window(tmp_path: Path) -> None:
+def test_examine_delivers_operational_rules_beyond_head_window(tmp_path: Path) -> None:
     """Operational rules reach the model even when they fall well past the head window.
 
     This is the regression test for the 1000-char window bug: learning.md in
     production has its '## Active operational rules' section at char 5681. The
-    prior head-only extraction silently delivered zero operational rules to SCAN.
+    prior head-only extraction silently delivered zero operational rules to EXAMINE.
     """
     (tmp_path / "utils.py").write_text("x = 1\n")
     (tmp_path / ".acm").mkdir()
     # Rules section far beyond the 2000-char head window
     padding = "Claim: " + ("x" * 50 + "\n") * 40  # ~2400 chars of claims
-    orientation = (
-        f"# orientation\n\n{padding}\n\n"
+    learning = (
+        f"# learning\n\n{padding}\n\n"
         f"## Active operational rules\n\n"
         f"- V1 stops before release. Inviolable.\n"
         f"- Harness proxy outside autonomous scope.\n"
     )
-    (tmp_path / ".acm" / "learning.md").write_text(orientation, encoding="utf-8")
+    (tmp_path / ".acm" / "learning.md").write_text(learning, encoding="utf-8")
     config = _make_config(tmp_path)
     client = _mock_client({"nothing": True})
 
-    scan(tmp_path, config, client=client)
+    examine(tmp_path, config, client=client)
 
     user_content = client.messages.create.call_args[1]["messages"][0]["content"]
     assert "Active operational rules:" in user_content
     assert "V1 stops before release. Inviolable." in user_content
-    assert "Current orientation:" in user_content  # head still present
+    assert "Current learning:" in user_content  # head still present
 
 
-def test_scan_head_budget_is_two_thousand_chars(tmp_path: Path) -> None:
+def test_examine_head_budget_is_two_thousand_chars(tmp_path: Path) -> None:
     """The head excerpt covers up to 2000 chars (not the old 1000-char limit)."""
     (tmp_path / "utils.py").write_text("x = 1\n")
     (tmp_path / ".acm").mkdir()
     # Write a claim that starts at char ~1100 (beyond the old 1000-char window)
     filler = "A" * 1100
     marker_text = "CLAIM_BEYOND_OLD_LIMIT"
-    orientation = filler + marker_text
-    (tmp_path / ".acm" / "learning.md").write_text(orientation, encoding="utf-8")
+    learning = filler + marker_text
+    (tmp_path / ".acm" / "learning.md").write_text(learning, encoding="utf-8")
     config = _make_config(tmp_path)
     client = _mock_client({"nothing": True})
 
-    scan(tmp_path, config, client=client)
+    examine(tmp_path, config, client=client)
 
     user_content = client.messages.create.call_args[1]["messages"][0]["content"]
     assert marker_text in user_content, "Content at char 1100 must be inside the 2000-char head window"
@@ -704,7 +704,7 @@ def test_load_scope_context_scope_depth_limits_traversal(tmp_path: Path) -> None
 
 
 def test_load_scope_context_budget_chars_controls_truncation(tmp_path: Path) -> None:
-    """goal_budget_chars limits how much goal text reaches SCAN."""
+    """goal_budget_chars limits how much goal text reaches EXAMINE."""
     repo = tmp_path
     (repo / ".acm").mkdir()
     # Goal large enough to exceed a small budget (half goes to repo scope)
@@ -723,52 +723,52 @@ def test_load_scope_context_budget_chars_controls_truncation(tmp_path: Path) -> 
 
 
 # ---------------------------------------------------------------------------
-# _load_orient_context — parameter variation (head_budget_chars, rules_budget_chars)
+# _load_learning_context — parameter variation (head_budget_chars, rules_budget_chars)
 # ---------------------------------------------------------------------------
 
 
 def test_load_orient_context_head_budget_chars_controls_truncation(tmp_path: Path) -> None:
-    """orient_head_budget_chars limits how much of learning.md's head reaches SCAN."""
+    """learning_head_budget_chars limits how much of learning.md's head reaches EXAMINE."""
     (tmp_path / ".acm").mkdir()
     marker = "CLAIM_MARKER"
-    orientation = ("A" * 500) + marker
-    (tmp_path / ".acm" / "learning.md").write_text(orientation, encoding="utf-8")
+    learning = ("A" * 500) + marker
+    (tmp_path / ".acm" / "learning.md").write_text(learning, encoding="utf-8")
 
     # head_budget_chars=100 — the file has no operational rules section, so the
     # entire content is the head; a 100-char budget must truncate before the marker.
-    result_tight = _load_orient_context(tmp_path, head_budget_chars=100)
+    result_tight = _load_learning_context(tmp_path, head_budget_chars=100)
     assert result_tight is not None
     assert marker not in result_tight
     assert "[... truncated ...]" in result_tight
 
     # head_budget_chars=1000 comfortably covers the 512-char file.
-    result_wide = _load_orient_context(tmp_path, head_budget_chars=1000)
+    result_wide = _load_learning_context(tmp_path, head_budget_chars=1000)
     assert result_wide is not None
     assert marker in result_wide
 
 
 def test_load_orient_context_rules_budget_chars_controls_truncation(tmp_path: Path) -> None:
-    """orient_rules_budget_chars limits how much of the operational-rules section reaches SCAN."""
+    """learning_rules_budget_chars limits how much of the operational-rules section reaches EXAMINE."""
     (tmp_path / ".acm").mkdir()
     marker = "RULE_MARKER_BEYOND_BUDGET"
     # Padding pushes the rules section past the default 2000-char head window so the
     # head extraction (a separate budget) cannot smuggle the marker in on its own.
     padding = "Claim: " + ("x" * 50 + "\n") * 40  # ~2400 chars
-    orientation = (
-        f"# orientation\n\n{padding}\n\n"
+    learning = (
+        f"# learning\n\n{padding}\n\n"
         "## Active operational rules\n\n"
         + ("x" * 200)
         + marker
     )
-    (tmp_path / ".acm" / "learning.md").write_text(orientation, encoding="utf-8")
+    (tmp_path / ".acm" / "learning.md").write_text(learning, encoding="utf-8")
 
     # rules_budget_chars=50 truncates the rules section well before the marker.
-    result_tight = _load_orient_context(tmp_path, rules_budget_chars=50)
+    result_tight = _load_learning_context(tmp_path, rules_budget_chars=50)
     assert result_tight is not None
     assert marker not in result_tight
     assert "Active operational rules:" in result_tight
 
     # rules_budget_chars=10000 comfortably covers the whole rules section.
-    result_wide = _load_orient_context(tmp_path, rules_budget_chars=10000)
+    result_wide = _load_learning_context(tmp_path, rules_budget_chars=10000)
     assert result_wide is not None
     assert marker in result_wide

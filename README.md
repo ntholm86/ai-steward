@@ -11,33 +11,35 @@ An autonomous code improvement loop with structural accountability.
 ## How it works
 
 ```
-┌──────────────────────────────────┐
-│  OPERATOR                        │
-│  Memory: goal.md        │  ← Operator's Intent: what + why
-│  Reviews staged diffs            │
-│  Commits or discards             │
-└──────────────┬───────────────────┘
-               │
-               ▼
-┌──────────────────────────────────┐
-│  PIPELINE                        │
-│  PRE-FLIGHT → SCAN → IMPLEMENT   │
-│           → VERIFY → RECORD      │
-│                                  │
-│  • PRE-FLIGHT: git clean, tests  │  ← zero LLM tokens
-│  • SCAN: read files + dest → LLM │  ← one cheap model call
-│  • IMPLEMENT: apply change → LLM │  ← one cheap model call
-│  • VERIFY: syntax, size, tests   │  ← zero LLM tokens
-│  • RECORD: append trail entry    │  ← zero LLM tokens
-└──────────────┬───────────────────┘
-               │
-               ▼
-┌──────────────────────────────────┐
-│  HARNESS (localhost:8474)        │
-│  Intercepts all LLM API calls    │
-│  Writes evidence/*.jsonl         │  ← BEFORE response is processed
-│  Hash-chained, tamper-evident    │  ← agent cannot fabricate evidence
-└──────────────────────────────────┘
+┌────────────────────────────────────┐
+│  OPERATOR (principal)              │
+│  Memory: goal.md, with the grant   │  ← Operator's Intent; authority
+│  Reviews the review branch         │
+│  Merges or discards                │
+└────────────────────────────────────┘
+                 │
+                 ▼
+┌────────────────────────────────────┐
+│  PIPELINE (one cycle)              │
+│  PRE-FLIGHT → EXAMINE → ACT        │
+│    → VERIFY → REFLECT → RECORD     │
+│                                    │
+│  • PRE-FLIGHT: grant, git, tests   │  ← no model call
+│  • EXAMINE: goal, learning, files  │  ← one model call
+│  • ACT: apply one change           │  ← one model call
+│  • VERIFY: syntax, size, tests     │  ← no model call
+│  • REFLECT: prediction vs outcome  │  ← one model call
+│  • RECORD: ACM record              │  ← no model call
+└────────────────────────────────────┘
+                 │
+                 ▼
+┌────────────────────────────────────┐
+│  AGENT EVIDENCE PROXY (AEP)        │
+│  localhost:8474                    │
+│  Captures every model call         │
+│  Writes evidence/*.jsonl           │  ← before the response is released
+│  Hash-chained, tamper-evident      │  ← the agent cannot author it
+└────────────────────────────────────┘
 ```
 
 Every cycle is designed to produce two records in the target repo's memory directory when LLM calls traverse the configured proxy (see [Where memory lives](#where-memory-lives)):
@@ -68,7 +70,7 @@ pip install -e ".[dev]"
 models:
   analyze: claude-haiku-4-5
   propose: claude-haiku-4-5
-  implement: claude-haiku-4-5
+  act: claude-haiku-4-5
   verify: claude-haiku-4-5
   judge: claude-haiku-4-5
 ```
@@ -79,7 +81,7 @@ And `goal.md` in the repository's memory (`.acm/goal.md` for a legacy repo, or t
 # Goal — my-project
 
 What this is for and what a good improvement looks like.
-The agent reads this before every SCAN. Be honest about trade-offs.
+The agent reads this before every EXAMINE. Be honest about trade-offs.
 
 ## Grant
 
@@ -103,16 +105,16 @@ ai-steward run /path/to/your/repo
 
 The loop proposes one change, applies it, verifies tests pass, and stages the diff. You inspect and commit or discard.
 
-## V1 status — ACHIEVED (GRADUATE classification, 2026-06-22)
+## V1 status — ACHIEVED (goal-proposal classification, 2026-06-22)
 
 - Self-targeting proven: ai-steward runs against its own repository; convergence confirmed by consecutive NOTHING FOUND cycles
-- Meta-cognitive layer implemented and auto-triggered: REORIENT, GRADUATE, ESCALATE
+- Meta-cognitive layer implemented and auto-triggered: LEARN, PROPOSE GOAL, ESCALATE
 - Observable Autonomy structural: harness sessions co-located with the trail in the repository's memory (`.acm/` or its bound scope)
-- Operator's Intent structural: SCAN reads the memory's `goal.md` before every proposal
+- Operator's Intent structural: EXAMINE reads the memory's `goal.md` before every proposal
 - 218 tests in the v0.1.0 release candidate, mypy-clean, CI on GitHub Actions
-- Cost baseline: ~$0.15–0.20/cycle (SCAN + IMPLEMENT + REFLECT, claude-sonnet-4-5)
+- Cost baseline: ~$0.15–0.20/cycle (EXAMINE + ACT + REFLECT, claude-sonnet-4-5)
 
-**V2 (in progress)** — four closing conditions, from the GRADUATE-generated proposal: live multi-cycle run with REORIENT firing; external repo run post deletion-guard fix; cost-cap enforcement validated live; compounding-error detection across N≥3 cycles.
+**V2 (in progress)** — four closing conditions, from the goal proposal PROPOSE GOAL generated: live multi-cycle run with LEARN firing; external repo run post deletion-guard fix; cost-cap enforcement validated live; compounding-error detection across N≥3 cycles.
 
 ## Observable Autonomy
 

@@ -1,6 +1,6 @@
 """ESCALATE phase — failure pattern classification and operator escalation.
 
-When the loop records N consecutive failure cycles (VERIFY FAILED or IMPLEMENT FAILED),
+When the loop records N consecutive failure cycles (VERIFY FAILED or ACT FAILED),
 ESCALATE reads the goal and recent trail to classify the failure pattern:
 TOOLING_BROKEN, PIPELINE_BOTTLENECK, GOAL_UNREACHABLE, or CONTEXT_INSUFFICIENT.
 It writes escalate_report.md (memory scope: .acm/ legacy, or the bound scope dir) for operator review and the loop stops cleanly.
@@ -8,12 +8,12 @@ It writes escalate_report.md (memory scope: .acm/ legacy, or the bound scope dir
 This is the robot's structural equivalent of recognising "I keep failing for the same
 reason — a human needs to make a decision I can't."
 
-Token tier: 1 (focused failure context, no orientation needed — recent trail has the
-evidence; orientation adds no cognitive yield for concrete failure diagnosis).
+Token tier: 1 (focused failure context, no learning needed — recent trail has the
+evidence; learning adds no cognitive yield for concrete failure diagnosis).
 All calls route through agent-evidence-proxy. Never call the Anthropic API directly.
 
 Triggers:
-- Failure streak in run-loop (N consecutive VERIFY FAILED or IMPLEMENT FAILED)
+- Failure streak in run-loop (N consecutive VERIFY FAILED or ACT FAILED)
 - Manual via future `ai-steward escalate` command
 
 Called from cli.py run-loop, not from single-cycle run().
@@ -37,14 +37,14 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_FAILURE_TRAIL_BUDGET = 8000  # chars — smaller than GRADUATE; failure messages are dense, not long
+_FAILURE_TRAIL_BUDGET = 8000  # chars — smaller than PROPOSE GOAL; failure messages are dense, not long
 
 
 def _load_failure_context(repo: Path, budget_chars: int = _FAILURE_TRAIL_BUDGET) -> str:
     """Load recent trail entries focused on the failure pattern.
 
     Takes the tail of the audit trail — the failure streak is in recent history.
-    Smaller budget than GRADUATE: failure messages are dense, not long.
+    Smaller budget than PROPOSE GOAL: failure messages are dense, not long.
     """
     if not trail_exists(repo):
         return f"[No audit-trail.md found (checked {trail_location(repo)})]"
@@ -125,7 +125,7 @@ Today is {today}. Trigger: {trigger}.
 Classify the failure pattern and produce an escalation report for the operator.
 """
 
-    model = config.models.reorient or config.models.analyze
+    model = config.models.learn or config.models.analyze
     response = client.messages.create(
         model=model,
         max_tokens=config.max_tokens_escalate,

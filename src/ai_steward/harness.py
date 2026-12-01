@@ -47,7 +47,7 @@ def _generate_ulid() -> str:
     Used to produce a pipeline-run identifier that is passed to the harness
     proxy via X-Harness-Session.  The proxy groups all calls sharing the same
     X-Harness-Session value into a single session file — one iteration = one
-    .jsonl file, with SCAN (seq=0), IMPLEMENT (seq=1), REFLECT (seq=2) chained.
+    .jsonl file, with EXAMINE (seq=0), ACT (seq=1), REFLECT (seq=2) chained.
     """
     ts = int(time.time() * 1000)  # milliseconds since epoch
     ts_chars = ""

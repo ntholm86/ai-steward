@@ -28,7 +28,7 @@ from ai_steward.pipeline import Finding
 from ai_steward.pipeline._utils import _load_goal
 from ai_steward.pipeline.loop import _commit_proposal
 from ai_steward.pipeline.record import _build_entry, _trail_slug, record
-from ai_steward.pipeline.scan import _load_scope_context
+from ai_steward.pipeline.examine import _load_scope_context
 
 _IDENTITY = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
 
@@ -262,7 +262,7 @@ def test_record_in_bound_mode_writes_record_file(bound: tuple[Path, Path, Path])
 
     repo, _, scope_dir = bound
     models = ModelAssignment(
-        analyze="claude-haiku-4-5", propose="claude-haiku-4-5", implement="claude-haiku-4-5",
+        analyze="claude-haiku-4-5", propose="claude-haiku-4-5", act="claude-haiku-4-5",
         verify="claude-haiku-4-5", judge="claude-haiku-4-5",
     )
     record(repo, AiStewardConfig(repo=repo, models=models), _finding(), diff="")
@@ -276,7 +276,7 @@ def test_bound_record_carries_the_acm_envelope(bound: tuple[Path, Path, Path]) -
 
     repo, _, scope_dir = bound
     (scope_dir / "goal.md").write_text("# Goal\n", encoding="utf-8")
-    models = ModelAssignment(analyze="m", propose="m", implement="m", verify="m", judge="m")
+    models = ModelAssignment(analyze="m", propose="m", act="m", verify="m", judge="m")
     finding = _finding()
     finding.grant_revision = 4
     ledger = str(scope_dir / "evidence" / "01KZSESSION.jsonl")

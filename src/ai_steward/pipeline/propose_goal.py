@@ -1,19 +1,19 @@
-"""GRADUATE phase — silence classification and goal revision.
+"""PROPOSE GOAL phase — silence classification and goal revision.
 
-When the loop converges (SCAN returns NOTHING FOUND for N consecutive cycles),
-GRADUATE reads the goal, orientation, and recent trail to classify the
+When the loop converges (EXAMINE returns NOTHING FOUND for N consecutive cycles),
+PROPOSE GOAL reads the goal, learning, and recent trail to classify the
 silence: ACHIEVED, STALE, STUCK, or PREMATURE. It then produces a proposal
-written to graduate_proposal.md (memory scope: .acm/ legacy, or the bound scope dir) for operator review.
+written to goal_proposal.md (memory scope: .acm/ legacy, or the bound scope dir) for operator review.
 
 This is the robot's structural equivalent of the human noticing "this goal is
 done, time to move on" or "the approach is exhausted."
 
-Token tier: 2 (needs goal + orientation + recent trail context).
+Token tier: 2 (needs goal + learning + recent trail context).
 All calls route through agent-evidence-proxy. Never call the Anthropic API directly.
 
 Triggers:
 - Convergence signal in run-loop (2 consecutive NOTHING FOUND)
-- Manual via future `ai-steward graduate` command
+- Manual via future `ai-steward propose_goal` command
 
 Called from cli.py run-loop, not from single-cycle run().
 """
@@ -29,14 +29,14 @@ from ai_steward.config import AiStewardConfig
 from ai_steward.harness import anthropic_client
 from ai_steward.memory import acm_dir, read_trail, trail_exists, trail_location
 from ai_steward.pipeline import _prompts
-from ai_steward.pipeline._utils import _load_current_orientation, _load_goal, _load_learning
+from ai_steward.pipeline._utils import _load_current_learning, _load_goal, _load_learning
 
 if TYPE_CHECKING:
     import anthropic
 
 logger = logging.getLogger(__name__)
 
-_RECENT_TRAIL_BUDGET = 15000  # chars of recent trail entries delivered to GRADUATE
+_RECENT_TRAIL_BUDGET = 15000  # chars of recent trail entries delivered to PROPOSE GOAL
 
 
 def _load_recent_trail(repo: Path, budget_chars: int = _RECENT_TRAIL_BUDGET) -> str:
@@ -77,31 +77,31 @@ def _extract_proposal_content(response_text: str) -> str:
     return response_text.strip()
 
 
-def graduate(
+def propose_goal(
     repo: Path,
     config: AiStewardConfig,
     trigger: str = "convergence",
     client: "anthropic.Anthropic | None" = None,
 ) -> tuple[str, int, int]:
-    """Run the GRADUATE phase — classify convergence and propose next goal.
+    """Run the PROPOSE GOAL phase — classify convergence and propose next goal.
 
     Args:
         repo: Repository root.
         config: Pipeline configuration.
-        trigger: What triggered this graduate call (e.g., "nothing_found_streak_2").
+        trigger: What triggered this propose_goal call (e.g., "nothing_found_streak_2").
         client: Anthropic client (injected for testing).
 
     Returns:
         (proposal_content, input_tokens, output_tokens)
-        proposal_content is the new content for graduate_proposal.md in the memory scope
+        proposal_content is the new content for goal_proposal.md in the memory scope
     """
-    logger.info("GRADUATE phase starting (trigger: %s)", trigger)
+    logger.info("PROPOSE GOAL phase starting (trigger: %s)", trigger)
 
     if client is None:
         client = anthropic_client(config.harness)
 
     goal = _load_goal(repo, config.goal_budget_chars)
-    orientation = _load_current_orientation(repo)
+    learning = _load_current_learning(repo)
     learning = _load_learning(repo)
     recent_trail = _load_recent_trail(repo)
     today = date.today().isoformat()
@@ -114,7 +114,7 @@ def graduate(
 
 ## Current learning.md
 
-{orientation}
+{learning}
 
 ---
 
@@ -135,13 +135,13 @@ Trigger: {trigger}
 Target name: {repo.name}
 """
 
-    logger.debug("GRADUATE user content length: %d chars", len(user_content))
+    logger.debug("PROPOSE GOAL user content length: %d chars", len(user_content))
 
-    model = config.models.reorient or config.models.analyze
+    model = config.models.learn or config.models.analyze
     message = client.messages.create(
         model=model,
-        max_tokens=config.max_tokens_graduate,
-        system=_prompts.GRADUATE_SYSTEM,
+        max_tokens=config.max_tokens_propose_goal,
+        system=_prompts.PROPOSE_GOAL_SYSTEM,
         messages=[{"role": "user", "content": user_content}],
     )
 
@@ -153,20 +153,20 @@ Target name: {repo.name}
     output_tokens = getattr(message.usage, "output_tokens", 0)
 
     logger.info(
-        "GRADUATE complete: %d in / %d out tokens", input_tokens, output_tokens
+        "PROPOSE GOAL complete: %d in / %d out tokens", input_tokens, output_tokens
     )
     return proposal_content, input_tokens, output_tokens
 
 
 def write_proposal(repo: Path, content: str) -> Path:
-    """Write graduate proposal to graduate_proposal.md in the memory scope.
+    """Write propose_goal proposal to goal_proposal.md in the memory scope.
 
     Overwrites any previous proposal — the current proposal is always the
     most recent convergence assessment. History lives in the audit trail.
     """
     memory_dir = acm_dir(repo)
     memory_dir.mkdir(parents=True, exist_ok=True)
-    proposal_path = memory_dir / "graduate_proposal.md"
+    proposal_path = memory_dir / "goal_proposal.md"
     proposal_path.write_text(content + "\n", encoding="utf-8")
-    logger.info("GRADUATE proposal written to %s", proposal_path)
+    logger.info("PROPOSE GOAL proposal written to %s", proposal_path)
     return proposal_path

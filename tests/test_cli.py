@@ -38,10 +38,10 @@ def test_init_config_includes_full_tuning_surface(tmp_path: Path) -> None:
     runner.invoke(main, ["init", str(tmp_path)])
 
     config_text = (tmp_path / ".ai-steward.yaml").read_text()
-    for field in ("max_tokens_scan", "max_tokens_implement", "max_tokens_reflect",
+    for field in ("max_tokens_examine", "max_tokens_act", "max_tokens_reflect",
                   "max_iterations", "budget_usd", "allow_dirty", "scope",
                   "binary_heuristic_bytes", "default_skip_dirs",
-                  "orient_head_budget_chars", "orient_rules_budget_chars"):
+                  "learning_head_budget_chars", "learning_rules_budget_chars"):
         assert field in config_text, f"'{field}' missing from init config template"
 
 
@@ -76,11 +76,11 @@ _MINIMAL_CONFIG = """\
 models:
   analyze: claude-haiku-4-5
   propose: claude-haiku-4-5
-  implement: claude-haiku-4-5
+  act: claude-haiku-4-5
   verify: claude-haiku-4-5
   judge: claude-haiku-4-5
 max_iterations: 10
-reorient_interval: 0
+learn_interval: 0
 """
 
 
@@ -100,12 +100,12 @@ def test_run_loop_converges_on_nothing_found(tmp_path: Path) -> None:
     """Two consecutive NOTHING FOUND stops the loop cleanly."""
     (tmp_path / ".ai-steward.yaml").write_text(_MINIMAL_CONFIG, encoding="utf-8")
     nothing_found = LoopResult(
-        status="nothing_found", finding=None, diff=None, acm_entry="SCAN: no finding"
+        status="nothing_found", finding=None, diff=None, acm_entry="EXAMINE: no finding"
     )
     runner = CliRunner()
     with patch("ai_steward.cli.pipeline_run", return_value=nothing_found), \
-         patch("ai_steward.cli.graduate_phase", return_value=("proposal", 10, 5)), \
-         patch("ai_steward.cli.write_graduate_proposal", return_value=tmp_path / ".acm" / "graduate_proposal.md"):
+         patch("ai_steward.cli.propose_goal_phase", return_value=("proposal", 10, 5)), \
+         patch("ai_steward.cli.write_goal_proposal", return_value=tmp_path / ".acm" / "goal_proposal.md"):
         result = runner.invoke(main, ["run-loop", str(tmp_path)])
 
     assert result.exit_code == 0, result.output
@@ -150,11 +150,11 @@ def test_run_loop_exits_on_preflight_failed(tmp_path: Path) -> None:
     assert "PREFLIGHT FAILED" in result.output
 
 
-def test_run_loop_triggers_reorient_at_interval(tmp_path: Path) -> None:
-    """REORIENT fires after reorient_interval successful cycles."""
-    config_text = _MINIMAL_CONFIG.replace("reorient_interval: 0", "reorient_interval: 2")
+def test_run_loop_triggers_learn_at_interval(tmp_path: Path) -> None:
+    """LEARN fires after learn_interval successful cycles."""
+    config_text = _MINIMAL_CONFIG.replace("learn_interval: 0", "learn_interval: 2")
     (tmp_path / ".ai-steward.yaml").write_text(config_text, encoding="utf-8")
-    # Create audit-trail.md so the reorient trigger fires
+    # Create audit-trail.md so the learn trigger fires
     acm_dir = tmp_path / ".acm"
     acm_dir.mkdir()
     (acm_dir / "audit-trail.md").write_text("# Trail\n", encoding="utf-8")
@@ -168,19 +168,19 @@ def test_run_loop_triggers_reorient_at_interval(tmp_path: Path) -> None:
     nothing_found = LoopResult(
         status="nothing_found", finding=None, diff=None, acm_entry=""
     )
-    # 2 proposed → REORIENT fires → 2 nothing_found → convergence → GRADUATE fires
+    # 2 proposed → LEARN fires → 2 nothing_found → convergence → PROPOSE GOAL fires
     side_effects = [proposed, proposed, nothing_found, nothing_found]
     runner = CliRunner()
     with patch("ai_steward.cli.pipeline_run", side_effect=side_effects), \
-         patch("ai_steward.cli.reorient_phase", return_value=("arc claims", 100, 50)) as mock_reorient, \
-         patch("ai_steward.cli.write_orientation", return_value=acm_dir / "learning.md"), \
-         patch("ai_steward.cli.graduate_phase", return_value=("proposal", 200, 80)), \
-         patch("ai_steward.cli.write_graduate_proposal", return_value=acm_dir / "graduate_proposal.md"):
+         patch("ai_steward.cli.learn_phase", return_value=("arc claims", 100, 50)) as mock_learn, \
+         patch("ai_steward.cli.write_learning", return_value=acm_dir / "learning.md"), \
+         patch("ai_steward.cli.propose_goal_phase", return_value=("proposal", 200, 80)), \
+         patch("ai_steward.cli.write_goal_proposal", return_value=acm_dir / "goal_proposal.md"):
         result = runner.invoke(main, ["run-loop", str(tmp_path)])
 
     assert result.exit_code == 0, result.output
-    assert mock_reorient.call_count == 1
-    assert "REORIENT" in result.output
+    assert mock_learn.call_count == 1
+    assert "LEARN" in result.output
 
 
 def test_run_loop_escalates_on_failure_streak(tmp_path: Path) -> None:
@@ -216,8 +216,8 @@ def test_run_loop_shows_allow_dirty_warning_when_false(tmp_path: Path) -> None:
     )
     runner = CliRunner()
     with patch("ai_steward.cli.pipeline_run", return_value=nothing_found), \
-         patch("ai_steward.cli.graduate_phase", return_value=("proposal", 10, 5)), \
-         patch("ai_steward.cli.write_graduate_proposal", return_value=tmp_path / ".acm" / "graduate_proposal.md"):
+         patch("ai_steward.cli.propose_goal_phase", return_value=("proposal", 10, 5)), \
+         patch("ai_steward.cli.write_goal_proposal", return_value=tmp_path / ".acm" / "goal_proposal.md"):
         result = runner.invoke(main, ["run-loop", str(tmp_path)])
 
     assert result.exit_code == 0, result.output
@@ -233,8 +233,8 @@ def test_run_loop_no_allow_dirty_warning_when_true(tmp_path: Path) -> None:
     )
     runner = CliRunner()
     with patch("ai_steward.cli.pipeline_run", return_value=nothing_found), \
-         patch("ai_steward.cli.graduate_phase", return_value=("proposal", 10, 5)), \
-         patch("ai_steward.cli.write_graduate_proposal", return_value=tmp_path / ".acm" / "graduate_proposal.md"):
+         patch("ai_steward.cli.propose_goal_phase", return_value=("proposal", 10, 5)), \
+         patch("ai_steward.cli.write_goal_proposal", return_value=tmp_path / ".acm" / "goal_proposal.md"):
         result = runner.invoke(main, ["run-loop", str(tmp_path)])
 
     assert result.exit_code == 0, result.output
@@ -261,7 +261,7 @@ def test_spend_limit_is_the_grant_budget_narrowed_by_config(tmp_path: Path, monk
     from ai_steward.cli import _spend_limit
     from ai_steward.config import AiStewardConfig, ModelAssignment
 
-    models = ModelAssignment(analyze="m", propose="m", implement="m", verify="m", judge="m")
+    models = ModelAssignment(analyze="m", propose="m", act="m", verify="m", judge="m")
     loose = AiStewardConfig(repo=tmp_path, models=models, budget_usd=5.0)
     tight = AiStewardConfig(repo=tmp_path, models=models, budget_usd=0.01)
 
@@ -304,7 +304,7 @@ def test_run_loop_batches_proposals_on_review_branch(tmp_path: Path) -> None:
         status="proposed", finding=_make_finding(), diff="d", acm_entry="e"
     )
     nothing = LoopResult(
-        status="nothing_found", finding=None, diff=None, acm_entry="SCAN: no finding"
+        status="nothing_found", finding=None, diff=None, acm_entry="EXAMINE: no finding"
     )
     calls = iter([proposed, proposed, nothing, nothing])
 
@@ -323,9 +323,9 @@ def test_run_loop_batches_proposals_on_review_branch(tmp_path: Path) -> None:
 
     runner = CliRunner()
     with patch("ai_steward.cli.pipeline_run", side_effect=fake_pipeline), \
-         patch("ai_steward.cli.graduate_phase", return_value=("proposal", 10, 5)), \
-         patch("ai_steward.cli.write_graduate_proposal",
-               return_value=tmp_path / ".acm" / "graduate_proposal.md"):
+         patch("ai_steward.cli.propose_goal_phase", return_value=("proposal", 10, 5)), \
+         patch("ai_steward.cli.write_goal_proposal",
+               return_value=tmp_path / ".acm" / "goal_proposal.md"):
         result = runner.invoke(main, ["run-loop", str(tmp_path)])
 
     assert result.exit_code == 0, result.output

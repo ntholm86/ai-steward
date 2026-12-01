@@ -23,7 +23,7 @@ def _make_config(repo: Path) -> AiStewardConfig:
         models=ModelAssignment(
             analyze="claude-haiku-4-5",
             propose="claude-haiku-4-5",
-            implement="claude-haiku-4-5",
+            act="claude-haiku-4-5",
             verify="claude-haiku-4-5",
             judge="claude-haiku-4-5",
         ),
@@ -161,9 +161,9 @@ class TestEscalate:
         user_content = call_kwargs[1]["messages"][0]["content"]
         assert "pytest failed: 3 errors" in user_content
 
-    def test_uses_reorient_model_when_set(self, tmp_path: Path) -> None:
+    def test_uses_learn_model_when_set(self, tmp_path: Path) -> None:
         config = _make_config(tmp_path)
-        config.models.reorient = "claude-sonnet-4-5"
+        config.models.learn = "claude-sonnet-4-5"
         client = _mock_client("# Report")
 
         escalate(tmp_path, config, client=client)
@@ -173,7 +173,7 @@ class TestEscalate:
 
     def test_falls_back_to_analyze_model(self, tmp_path: Path) -> None:
         config = _make_config(tmp_path)
-        config.models.reorient = None
+        config.models.learn = None
         client = _mock_client("# Report")
 
         escalate(tmp_path, config, client=client)

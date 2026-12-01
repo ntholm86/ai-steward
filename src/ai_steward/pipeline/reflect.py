@@ -1,9 +1,9 @@
 """REFLECT phase — one Anthropic LLM call via harness.
 
-Synthesizes the VERIFY outcome against the SCAN prediction, producing
+Synthesizes the VERIFY outcome against the EXAMINE prediction, producing
 a structured reflection section for the audit trail entry.
 
-Token tier: 1 (cheap model — same as SCAN by default).
+Token tier: 1 (cheap model — same as EXAMINE by default).
 All calls route through agent-evidence-proxy. Never call the Anthropic API directly.
 
 The reflection covers three things:
@@ -99,7 +99,7 @@ def reflect(
     Args:
         repo: Repository root.
         config: Pipeline configuration.
-        finding: The applied Finding (carries prediction and blind_spot from SCAN).
+        finding: The applied Finding (carries prediction and blind_spot from EXAMINE).
         diff: The applied diff (output of ``git diff HEAD -- <file>``).
         client: Anthropic client. If None, creates one pointing at the harness.
                 Pass a mock client in tests to avoid real API calls.
@@ -118,7 +118,7 @@ def reflect(
         f"Prediction made before the change:\n{prediction}\n\n"
         f"Change applied:\n```diff\n{diff}\n```\n\n"
         f"Verification: PASSED. "
-        f"SCAN blind spot named: {finding.blind_spot or 'not identified'}."
+        f"EXAMINE blind spot named: {finding.blind_spot or 'not identified'}."
     )
 
     try:

@@ -2,13 +2,15 @@
 
 import pytest
 from pathlib import Path
+from pydantic import ValidationError
+
 from ai_steward.config import AiStewardConfig, ModelAssignment, HarnessConfig, ScopeConfig
 
 
 MINIMAL_MODELS = ModelAssignment(
     analyze="claude-haiku-4-5",
     propose="claude-opus-4-5",
-    implement="claude-sonnet-4-5",
+    act="claude-sonnet-4-5",
     verify="gpt-4o",
     judge="gemini-2.5-pro",
 )
@@ -41,7 +43,7 @@ def test_sandbox_accepts_local(tmp_path: Path) -> None:
 
 def test_model_assignment_all_fields_required() -> None:
     with pytest.raises(ValueError):
-        ModelAssignment(analyze="x", propose="y")  # missing implement, verify, judge
+        ModelAssignment(analyze="x", propose="y")  # missing act, verify, judge
 
 
 def test_scope_defaults_empty(tmp_path: Path) -> None:
@@ -75,3 +77,20 @@ def test_lenses_known_custom_no_warning(tmp_path: Path) -> None:
             lenses=["mandate", "examination", "security"],
         )
     assert "security" in cfg.lenses
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ({"reorient_interval": 0}, "reorient_interval was renamed to learn_interval"),
+        ({"models": {"analyze": "x", "propose": "x", "implement": "x", "verify": "x", "judge": "x"}},
+         "models.implement was renamed to models.act"),
+        ({"scope": {"allowd": ["src/**"]}}, "allowd"),
+        ({"no_such_key": 1}, "no_such_key"),
+    ],
+)
+def test_renamed_or_unknown_keys_fail_loudly(tmp_path: Path, data: dict, message: str) -> None:
+    """A renamed or mistyped key never silently falls back to a default."""
+    base = {"models": {"analyze": "x", "propose": "x", "act": "x", "verify": "x", "judge": "x"}}
+    with pytest.raises(ValidationError, match=message):
+        AiStewardConfig(repo=tmp_path, **{**base, **data})

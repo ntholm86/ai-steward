@@ -26,7 +26,7 @@ from ai_steward.pipeline.loop import (
 _V1_MODELS = ModelAssignment(
     analyze="claude-haiku-4-5",
     propose="claude-haiku-4-5",
-    implement="claude-haiku-4-5",
+    act="claude-haiku-4-5",
     verify="claude-haiku-4-5",
     judge="claude-haiku-4-5",
 )
@@ -240,7 +240,7 @@ def _pass_preflight(monkeypatch: pytest.MonkeyPatch, baseline: int = 5, *, grant
 
 def test_run_nothing_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _pass_preflight(monkeypatch)
-    monkeypatch.setattr("ai_steward.pipeline.loop.scan", lambda *_a, **_k: None)
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: None)
     monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "")
 
     result = run(tmp_path, _reachable_config(tmp_path))
@@ -249,22 +249,22 @@ def test_run_nothing_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert result.finding is None
 
 
-def test_run_implement_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_run_act_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _pass_preflight(monkeypatch)
-    monkeypatch.setattr("ai_steward.pipeline.loop.scan", lambda *_a, **_k: _FINDING)
-    monkeypatch.setattr("ai_steward.pipeline.loop.implement", lambda *_a, **_k: (False, "model returned empty content", 0, 0, 0))
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: _FINDING)
+    monkeypatch.setattr("ai_steward.pipeline.loop.act", lambda *_a, **_k: (False, "model returned empty content", 0, 0, 0))
     monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "")
 
     result = run(tmp_path, _reachable_config(tmp_path))
 
-    assert result.status == "implement_failed"
+    assert result.status == "act_failed"
     assert result.finding is _FINDING
 
 
 def test_run_verify_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _pass_preflight(monkeypatch)
-    monkeypatch.setattr("ai_steward.pipeline.loop.scan", lambda *_a, **_k: _FINDING)
-    monkeypatch.setattr("ai_steward.pipeline.loop.implement", lambda *_a, **_k: (True, "", 100, 0, 0))
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: _FINDING)
+    monkeypatch.setattr("ai_steward.pipeline.loop.act", lambda *_a, **_k: (True, "", 100, 0, 0))
     monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "diff text")
     monkeypatch.setattr("ai_steward.pipeline.loop.verify", lambda *_a, **_k: (False, "syntax error"))
 
@@ -276,8 +276,8 @@ def test_run_verify_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_run_proposed_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _pass_preflight(monkeypatch)
-    monkeypatch.setattr("ai_steward.pipeline.loop.scan", lambda *_a, **_k: _FINDING)
-    monkeypatch.setattr("ai_steward.pipeline.loop.implement", lambda *_a, **_k: (True, "", 100, 0, 0))
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: _FINDING)
+    monkeypatch.setattr("ai_steward.pipeline.loop.act", lambda *_a, **_k: (True, "", 100, 0, 0))
     monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "diff text")
     monkeypatch.setattr("ai_steward.pipeline.loop.verify", lambda *_a, **_k: (True, ""))
     monkeypatch.setattr("ai_steward.pipeline.loop.reflect", lambda *_a, **_k: ("reflection text", 0, 0))
@@ -296,20 +296,20 @@ def test_run_proposed_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 # ---------------------------------------------------------------------------
 
 
-def _scan_counter(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+def _examine_counter(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     calls: list[int] = []
 
-    def fake_scan(*_a: object, **_k: object) -> Finding:
+    def fake_examine(*_a: object, **_k: object) -> Finding:
         calls.append(1)
         return Finding(file="f.py", description="edit", proposed_change="x = 2", rationale="r", risk="low")
 
-    monkeypatch.setattr("ai_steward.pipeline.loop.scan", fake_scan)
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", fake_examine)
     return calls
 
 
 def test_run_without_a_grant_makes_no_call_and_no_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _pass_preflight(monkeypatch, grant=False)
-    calls = _scan_counter(monkeypatch)
+    calls = _examine_counter(monkeypatch)
     (tmp_path / "f.py").write_text("x = 1\n")
 
     result = run(tmp_path, _reachable_config(tmp_path))
@@ -328,11 +328,11 @@ def test_revoked_grant_stops_the_next_cycle(tmp_path: Path, monkeypatch: pytest.
     from unittest.mock import MagicMock
 
     _pass_preflight(monkeypatch, grant=False)
-    calls = _scan_counter(monkeypatch)
+    calls = _examine_counter(monkeypatch)
     block = MagicMock(text="x = 2\n")
     client = MagicMock()
     client.messages.create.return_value = MagicMock(content=[block])
-    monkeypatch.setattr("ai_steward.pipeline.implement.anthropic_client", lambda _h: client)
+    monkeypatch.setattr("ai_steward.pipeline.act.anthropic_client", lambda _h: client)
     monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "diff")
     monkeypatch.setattr("ai_steward.pipeline.loop.verify", lambda *_a, **_k: (True, ""))
     monkeypatch.setattr("ai_steward.pipeline.loop.reflect", lambda *_a, **_k: ("", 0, 0))
@@ -358,7 +358,7 @@ def test_revoked_grant_stops_the_next_cycle(tmp_path: Path, monkeypatch: pytest.
 
 
 def test_budget_refusal_after_a_write_rolls_the_change_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A call refused for budget after IMPLEMENT wrote leaves no half-finished change on disk."""
+    """A call refused for budget after ACT wrote leaves no half-finished change on disk."""
     from ai_steward.harness import BudgetExceeded
 
     _git_repo_with_commit(tmp_path)
@@ -367,7 +367,7 @@ def test_budget_refusal_after_a_write_rolls_the_change_back(tmp_path: Path, monk
     _git(tmp_path, "commit", "-m", "f")
     original = (tmp_path / "f.py").read_text()
     _pass_preflight(monkeypatch)
-    _scan_counter(monkeypatch)
+    _examine_counter(monkeypatch)
 
     def write_change(repo: Path, *_a: object, **_k: object) -> tuple[bool, str, int, int, int]:
         (repo / "f.py").write_text("x = 2\n")
@@ -376,7 +376,7 @@ def test_budget_refusal_after_a_write_rolls_the_change_back(tmp_path: Path, monk
     def refuse(*_a: object, **_k: object) -> tuple[str, int, int]:
         raise BudgetExceeded("limit reached")
 
-    monkeypatch.setattr("ai_steward.pipeline.loop.implement", write_change)
+    monkeypatch.setattr("ai_steward.pipeline.loop.act", write_change)
     monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "diff")
     monkeypatch.setattr("ai_steward.pipeline.loop.verify", lambda *_a, **_k: (True, ""))
     monkeypatch.setattr("ai_steward.pipeline.loop.reflect", refuse)
@@ -393,9 +393,9 @@ def test_budget_refusal_after_a_write_rolls_the_change_back(tmp_path: Path, monk
 
 
 def test_cycle_cost_zero_for_nothing_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """nothing_found result carries zero cost (no finding, SCAN tokens untracked)."""
+    """nothing_found result carries zero cost (no finding, EXAMINE tokens untracked)."""
     _pass_preflight(monkeypatch)
-    monkeypatch.setattr("ai_steward.pipeline.loop.scan", lambda *_a, **_k: None)
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: None)
 
     result = run(tmp_path, _reachable_config(tmp_path))
 
@@ -404,9 +404,9 @@ def test_cycle_cost_zero_for_nothing_found(tmp_path: Path, monkeypatch: pytest.M
 
 
 def test_cycle_cost_nonzero_for_proposed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """proposed result computes cost from SCAN + IMPLEMENT + REFLECT tokens."""
+    """proposed result computes cost from EXAMINE + ACT + REFLECT tokens."""
     _pass_preflight(monkeypatch)
-    # SCAN returns 1000 input + 200 output tokens
+    # EXAMINE returns 1000 input + 200 output tokens
     finding = Finding(
         file="src/foo.py",
         description="fix",
@@ -416,9 +416,9 @@ def test_cycle_cost_nonzero_for_proposed(tmp_path: Path, monkeypatch: pytest.Mon
         input_tokens=1000,
         output_tokens=200,
     )
-    monkeypatch.setattr("ai_steward.pipeline.loop.scan", lambda *_a, **_k: finding)
-    # IMPLEMENT returns 800 input + 300 output tokens
-    monkeypatch.setattr("ai_steward.pipeline.loop.implement", lambda *_a, **_k: (True, "", 100, 800, 300))
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: finding)
+    # ACT returns 800 input + 300 output tokens
+    monkeypatch.setattr("ai_steward.pipeline.loop.act", lambda *_a, **_k: (True, "", 100, 800, 300))
     monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "diff")
     monkeypatch.setattr("ai_steward.pipeline.loop.verify", lambda *_a, **_k: (True, ""))
     # REFLECT returns 400 input + 100 output tokens

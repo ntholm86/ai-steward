@@ -30,9 +30,9 @@ from ai_steward.pipeline.loop import (
     _start_review_branch,
     _switch_back,
 )
-from ai_steward.pipeline.reorient import reorient as reorient_phase, write_orientation
+from ai_steward.pipeline.learn import learn as learn_phase, write_learning
 from ai_steward.pipeline.escalate import escalate as escalate_phase, write_report as write_escalate_report
-from ai_steward.pipeline.graduate import graduate as graduate_phase, write_proposal as write_graduate_proposal
+from ai_steward.pipeline.propose_goal import propose_goal as propose_goal_phase, write_proposal as write_goal_proposal
 
 
 @click.group()
@@ -65,7 +65,7 @@ def run(repo: str) -> None:
             "  models:\n"
             "    analyze: claude-haiku-4-5\n"
             "    propose: claude-haiku-4-5\n"
-            "    implement: claude-haiku-4-5\n"
+            "    act: claude-haiku-4-5\n"
             "    verify: claude-haiku-4-5\n"
             "    judge: claude-haiku-4-5\n",
             err=True,
@@ -105,8 +105,8 @@ def run(repo: str) -> None:
     elif result.status == "verify_failed":
         click.echo(f"VERIFY FAILED: {result.acm_entry}", err=True)
         sys.exit(1)
-    elif result.status == "implement_failed":
-        click.echo(f"IMPLEMENT FAILED: {result.acm_entry}", err=True)
+    elif result.status == "act_failed":
+        click.echo(f"ACT FAILED: {result.acm_entry}", err=True)
         sys.exit(1)
 
 
@@ -114,11 +114,11 @@ _CONFIG_TEMPLATE = """\
 models:
   analyze: claude-haiku-4-5
   propose: claude-haiku-4-5
-  implement: claude-haiku-4-5
+  act: claude-haiku-4-5
   verify: claude-haiku-4-5
   judge: claude-haiku-4-5
   reflect: claude-haiku-4-5    # optional — defaults to analyze if omitted
-  reorient: claude-haiku-4-5  # optional — arc-level reading; defaults to analyze
+  learn: claude-haiku-4-5  # optional — arc-level reading; defaults to analyze
 
 verify_command: python -m pytest --tb=no -q  # or: make test, npm test, etc.
 
@@ -134,11 +134,11 @@ scope:
     - ".acm/**"         # never modify the evidence trail
 
 # Token budgets — raise if the model truncates output; lower to reduce cost.
-max_tokens_scan: 4096       # SCAN: 5-step reasoning needs ~4000; 1024 is too small
-max_tokens_implement: 4096  # IMPLEMENT: full file rewrites can be large
+max_tokens_examine: 4096       # EXAMINE: 5-step reasoning needs ~4000; 1024 is too small
+max_tokens_act: 4096  # ACT: full file rewrites can be large
 max_tokens_reflect: 400     # REFLECT: concise post-cycle reflection
-max_tokens_reorient: 8192   # REORIENT: arc-level reading needs large output
-max_tokens_graduate: 4096   # GRADUATE: silence classification + proposal
+max_tokens_learn: 8192   # LEARN: arc-level reading needs large output
+max_tokens_propose_goal: 4096   # PROPOSE GOAL: silence classification + proposal
 max_tokens_escalate: 2048   # ESCALATE: focused failure diagnosis (smaller budget)
 
 escalate_streak: 3          # auto-ESCALATE after N consecutive failures (0 disables)
@@ -149,9 +149,9 @@ escalate_streak: 3          # auto-ESCALATE after N consecutive failures (0 disa
 input_cost_per_million_tokens: 1.00
 output_cost_per_million_tokens: 5.00
 
-learning_budget_chars: 5000        # chars of generated/trail-markers.md delivered to SCAN (tail-first; 500 was ~1 marker)
-orient_head_budget_chars: 2000     # chars of learning.md arc-claims head delivered to SCAN
-orient_rules_budget_chars: 3000    # chars of the "Active operational rules" section delivered to SCAN
+learning_budget_chars: 5000        # chars of generated/trail-markers.md delivered to EXAMINE (tail-first; 500 was ~1 marker)
+learning_head_budget_chars: 2000     # chars of learning.md arc-claims head delivered to EXAMINE
+learning_rules_budget_chars: 3000    # chars of the "Active operational rules" section delivered to EXAMINE
 
 lenses:
   - mandate       # Operator's Intent check (goal.md)
@@ -162,17 +162,17 @@ lenses:
 # Safety limits — pipeline stops when either is reached.
 max_iterations: 10          # maximum improvement cycles per run
 budget_usd: 5.0             # cumulative cost cap in USD
-reorient_interval: 5        # auto-REORIENT every N successful cycles (0 disables)
-reorient_trail_budget_chars: 50000  # max chars from audit-trail.md for REORIENT context
+learn_interval: 5        # auto-LEARN every N successful cycles (0 disables)
+learn_trail_budget_chars: 50000  # max chars from audit-trail.md for LEARN context
 
 allow_dirty: false          # set true to run on repos with uncommitted changes
 review_branch: true         # run-loop: commit proposals to a per-run review branch
                             # (ai-steward/review/<timestamp>) so cycles don't halt on a
                             # dirty tree; review the batch, main stays untouched
 acm_scope_depth: 4          # ACM scope traversal depth (org/workspace/team/repo hierarchies)
-goal_budget_chars: 3000  # character budget for goal.md excerpts in SCAN context
+goal_budget_chars: 3000  # character budget for goal.md excerpts in EXAMINE context
 
-# Input filtering — controls which files enter the SCAN context window.
+# Input filtering — controls which files enter the EXAMINE context window.
 # binary_heuristic_bytes: first N bytes read to detect binary files (NUL-byte heuristic).
 # default_skip_dirs: directories excluded when scope.allowed is empty; explicit scope overrides this.
 binary_heuristic_bytes: 8192
@@ -292,7 +292,7 @@ def doctor(repo: str) -> None:
             goal_label,
             not template_left,
             "the goal is still the untouched template — write what you "
-            "want the codebase to become; SCAN reasons from this text",
+            "want the codebase to become; EXAMINE reasons from this text",
         ))
 
     try:
@@ -391,13 +391,13 @@ def init(repo: str) -> None:
 
 @main.command()
 @click.argument("repo", type=click.Path(exists=True))
-def reorient(repo: str) -> None:
+def learn(repo: str) -> None:
     """Run arc-level trail reading and rewrite learning.md.
 
-    REORIENT reads the full audit trail, forms arc-claims about the target,
+    LEARN reads the full audit trail, forms arc-claims about the target,
     and rewrites learning.md in the repository's memory (.acm/ or its bound
-    scope). This gives the pipeline fresh orientation
-    for subsequent SCAN calls.
+    scope). This gives the pipeline fresh learning
+    for subsequent EXAMINE calls.
 
     Triggers automatically during multi-cycle runs after N successful cycles,
     after NOTHING FOUND, or after VERIFY FAILED. This command runs it manually.
@@ -431,21 +431,21 @@ def reorient(repo: str) -> None:
         )
         sys.exit(1)
 
-    click.echo(f"REORIENT: Reading trail and forming arc-claims...")
+    click.echo(f"LEARN: Reading trail and forming arc-claims...")
     try:
         with spend_guard(lambda: _spend_limit(repo_path, config)[0]), \
                 harness_session(repo_path, config.harness):
-            content, in_tok, out_tok = reorient_phase(repo_path, config, trigger="manual")
+            content, in_tok, out_tok = learn_phase(repo_path, config, trigger="manual")
     except BudgetExceeded as exc:
         click.echo(f"STOPPED: {exc}", err=True)
         sys.exit(1)
-    orientation_path = write_orientation(repo_path, content)
+    learning_path = write_learning(repo_path, content)
 
-    click.echo(f"REORIENT complete")
+    click.echo(f"LEARN complete")
     click.echo(f"  Tokens:  {in_tok} in / {out_tok} out")
-    click.echo(f"  Wrote:   {orientation_path}")
+    click.echo(f"  Wrote:   {learning_path}")
     click.echo("")
-    click.echo("The next SCAN will read this fresh orientation.")
+    click.echo("The next EXAMINE will read this fresh learning.")
 
 
 def _spend_limit(repo: Path, config: AiStewardConfig) -> tuple[float | None, str]:
@@ -469,8 +469,8 @@ def _spend_limit(repo: Path, config: AiStewardConfig) -> tuple[float | None, str
 def run_loop(repo: str) -> None:
     """Run the loop until convergence (Convergence Is Silence).
 
-    Iterates improvement cycles up to max_iterations. Triggers REORIENT
-    every reorient_interval successful cycles. Stops cleanly on two
+    Iterates improvement cycles up to max_iterations. Triggers LEARN
+    every learn_interval successful cycles. Stops cleanly on two
     consecutive NOTHING FOUND (convergence signal).
     """
     repo_path = Path(repo).resolve()
@@ -579,22 +579,22 @@ def run_loop(repo: str) -> None:
                             f"  PROPOSED: {result.finding.description}\n"
                             f"  Staged for review."
                         )
-                    # REORIENT trigger — fires when Nth successful cycle completes
+                    # LEARN trigger — fires when Nth successful cycle completes
                     if (
-                        config.reorient_interval > 0
-                        and successful_cycles % config.reorient_interval == 0
+                        config.learn_interval > 0
+                        and successful_cycles % config.learn_interval == 0
                     ):
                         if trail_exists(repo_path):
                             click.echo(
-                                f"\nREORIENT: {successful_cycles} successful cycles"
+                                f"\nLEARN: {successful_cycles} successful cycles"
                                 " — re-reading trail..."
                             )
                             with harness_session(repo_path, config.harness):
-                                content, in_tok, out_tok = reorient_phase(
+                                content, in_tok, out_tok = learn_phase(
                                     repo_path, config, trigger="auto"
                                 )
-                            write_orientation(repo_path, content)
-                            click.echo(f"REORIENT complete ({in_tok} in / {out_tok} out)")
+                            write_learning(repo_path, content)
+                            click.echo(f"LEARN complete ({in_tok} in / {out_tok} out)")
                 elif result.status == "nothing_found":
                     nothing_found_streak += 1
                     failure_streak = 0
@@ -603,16 +603,16 @@ def run_loop(repo: str) -> None:
                         click.echo(
                             "\nConvergence: 2 consecutive NOTHING FOUND."
                         )
-                        # GRADUATE phase — classify the silence and propose next goal
+                        # PROPOSE GOAL phase — classify the silence and propose next goal
                         if trail_exists(repo_path):
-                            click.echo("GRADUATE: classifying silence — reading goal and trail...")
+                            click.echo("PROPOSE GOAL: classifying silence — reading goal and trail...")
                             with harness_session(repo_path, config.harness):
-                                proposal, g_in_tok, g_out_tok = graduate_phase(
+                                proposal, g_in_tok, g_out_tok = propose_goal_phase(
                                     repo_path, config, trigger=f"nothing_found_streak_{nothing_found_streak}"
                                 )
-                            proposal_path = write_graduate_proposal(repo_path, proposal)
+                            proposal_path = write_goal_proposal(repo_path, proposal)
                             click.echo(
-                                f"GRADUATE complete ({g_in_tok} in / {g_out_tok} out)\n"
+                                f"PROPOSE GOAL complete ({g_in_tok} in / {g_out_tok} out)\n"
                                 f"  Proposal: {proposal_path}\n"
                                 f"  Review the proposal and decide: update goal, change scope, or continue."
                             )
@@ -620,7 +620,7 @@ def run_loop(repo: str) -> None:
                             click.echo("Loop complete.")
                         _finish()
                         return
-                elif result.status in ("verify_failed", "implement_failed"):
+                elif result.status in ("verify_failed", "act_failed"):
                     nothing_found_streak = 0
                     failure_streak += 1
                     click.echo(f"  {result.status.upper()}: {result.acm_entry} (failure streak: {failure_streak})")

@@ -2,7 +2,7 @@
 
 Used by VERIFY when a change fails — restores a file to its last
 committed state. V1 assumes the file existed at HEAD (guaranteed by
-the clean-tree PRE-FLIGHT gate: IMPLEMENT can only modify tracked files).
+the clean-tree PRE-FLIGHT gate: ACT can only modify tracked files).
 """
 
 import subprocess

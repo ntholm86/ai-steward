@@ -1,4 +1,4 @@
-"""Tests for the REORIENT phase."""
+"""Tests for the LEARN phase."""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from ai_steward.config import AiStewardConfig, HarnessConfig, ModelAssignment, ScopeConfig
-from ai_steward.pipeline._utils import _load_current_orientation, _load_goal, _load_learning
-from ai_steward.pipeline.reorient import (
-    _extract_orientation_content,
+from ai_steward.pipeline._utils import _load_current_learning, _load_goal, _load_learning
+from ai_steward.pipeline.learn import (
+    _extract_learning_content,
     _load_audit_trail,
-    reorient,
-    write_orientation,
+    learn,
+    write_learning,
 )
 
 
@@ -26,7 +26,7 @@ def sample_config(tmp_path: Path) -> AiStewardConfig:
         models=ModelAssignment(
             analyze="test-model",
             propose="test-model",
-            implement="test-model",
+            act="test-model",
             verify="test-model",
             judge="test-model",
         ),
@@ -54,15 +54,6 @@ class TestLoadGoal:
 
         result = _load_goal(tmp_path, budget_chars=1000)
         assert "This is the goal" in result
-
-    def test_falls_back_to_vision_md(self, tmp_path: Path) -> None:
-        acm_dir = tmp_path / ".acm"
-        acm_dir.mkdir()
-        vision = acm_dir / "vision.md"
-        vision.write_text("# Vision\n\nLegacy content.", encoding="utf-8")
-
-        result = _load_goal(tmp_path, budget_chars=1000)
-        assert "Legacy content" in result
 
     def test_truncates_large_files(self, tmp_path: Path) -> None:
         acm_dir = tmp_path / ".acm"
@@ -104,18 +95,18 @@ class TestLoadAuditTrail:
         assert "No audit-trail.md found" in result
 
 
-class TestLoadCurrentOrientation:
-    def test_loads_existing_orientation(self, tmp_path: Path) -> None:
+class TestLoadCurrentLearning:
+    def test_loads_existing_learning(self, tmp_path: Path) -> None:
         acm_dir = tmp_path / ".acm"
         acm_dir.mkdir()
-        orientation = acm_dir / "learning.md"
-        orientation.write_text("# learning.md\n\n## Claims\n\n1. Test claim.", encoding="utf-8")
+        learning = acm_dir / "learning.md"
+        learning.write_text("# learning.md\n\n## Claims\n\n1. Test claim.", encoding="utf-8")
 
-        result = _load_current_orientation(tmp_path)
+        result = _load_current_learning(tmp_path)
         assert "Test claim" in result
 
     def test_returns_placeholder_when_missing(self, tmp_path: Path) -> None:
-        result = _load_current_orientation(tmp_path)
+        result = _load_current_learning(tmp_path)
         assert "No learning.md found" in result
 
 
@@ -146,8 +137,8 @@ class TestLoadLearning:
         assert "NEW content" in result
         assert "OLD content" not in result
 
-    def test_reorient_includes_learning_in_user_content(self, tmp_path: Path) -> None:
-        """REORIENT passes generated/trail-markers.md content to the model."""
+    def test_learn_includes_learning_in_user_content(self, tmp_path: Path) -> None:
+        """LEARN passes generated/trail-markers.md content to the model."""
         acm = tmp_path / ".acm"
         acm.mkdir()
         (acm / "audit-trail.md").write_text("# Trail\n", encoding="utf-8")
@@ -161,7 +152,7 @@ class TestLoadLearning:
             models=ModelAssignment(
                 analyze="claude-haiku-4-5",
                 propose="claude-haiku-4-5",
-                implement="claude-haiku-4-5",
+                act="claude-haiku-4-5",
                 verify="claude-haiku-4-5",
                 judge="claude-haiku-4-5",
             ),
@@ -175,16 +166,16 @@ class TestLoadLearning:
         mock_client = MagicMock()
         mock_client.messages.create.return_value = mock_message
 
-        reorient(tmp_path, config, trigger="test", client=mock_client)
+        learn(tmp_path, config, trigger="test", client=mock_client)
 
         user_content = mock_client.messages.create.call_args[1]["messages"][0]["content"]
         assert "Learning surface" in user_content
         assert "Never truncate from the head" in user_content
 
 
-class TestExtractOrientationContent:
+class TestExtractLearningContent:
     def test_extracts_from_markdown_fence(self) -> None:
-        response = """Here's the orientation:
+        response = """Here's the learning:
 
 ```markdown
 # learning.md — test
@@ -193,7 +184,7 @@ Content here.
 ```
 
 That's the output."""
-        result = _extract_orientation_content(response)
+        result = _extract_learning_content(response)
         assert result.startswith("# learning.md")
         assert "Content here" in result
         assert "That's the output" not in result
@@ -204,16 +195,16 @@ That's the output."""
 
 Content here.
 ```"""
-        result = _extract_orientation_content(response)
+        result = _extract_learning_content(response)
         assert "Content here" in result
 
     def test_returns_raw_when_no_fence(self) -> None:
         response = "# learning.md — test\n\nContent here."
-        result = _extract_orientation_content(response)
+        result = _extract_learning_content(response)
         assert result == response
 
 
-class TestReorient:
+class TestLearn:
     def test_calls_model_with_context(
         self, tmp_path: Path, sample_config: AiStewardConfig
     ) -> None:
@@ -225,7 +216,7 @@ class TestReorient:
 
         mock = _mock_client("```markdown\n# learning.md — test\n\nNew claims.\n```")
 
-        content, in_tok, out_tok = reorient(tmp_path, sample_config, "test", client=mock)
+        content, in_tok, out_tok = learn(tmp_path, sample_config, "test", client=mock)
 
         assert "New claims" in content
         assert in_tok == 1000
@@ -239,36 +230,36 @@ class TestReorient:
         acm_dir.mkdir()
         (acm_dir / "audit-trail.md").write_text("# Trail", encoding="utf-8")
 
-        # Set a specific reorient model
-        sample_config.models.reorient = "special-reorient-model"
+        # Set a specific learn model
+        sample_config.models.learn = "special-learn-model"
 
         mock = _mock_client("# learning.md\n\nContent.")
-        reorient(tmp_path, sample_config, "test", client=mock)
+        learn(tmp_path, sample_config, "test", client=mock)
 
         call_kwargs = mock.messages.create.call_args.kwargs
-        assert call_kwargs["model"] == "special-reorient-model"
+        assert call_kwargs["model"] == "special-learn-model"
 
 
-class TestWriteOrientation:
+class TestWriteLearning:
     def test_writes_file(self, tmp_path: Path) -> None:
         content = "# learning.md — test\n\nContent here."
-        path = write_orientation(tmp_path, content)
+        path = write_learning(tmp_path, content)
 
         assert path.exists()
         assert path.read_text(encoding="utf-8") == content
 
     def test_creates_acm_directory(self, tmp_path: Path) -> None:
         content = "# learning.md — test\n\nContent here."
-        write_orientation(tmp_path, content)
+        write_learning(tmp_path, content)
 
         assert (tmp_path / ".acm").is_dir()
 
     def test_overwrites_existing(self, tmp_path: Path) -> None:
         acm_dir = tmp_path / ".acm"
         acm_dir.mkdir()
-        orientation = acm_dir / "learning.md"
-        orientation.write_text("Old content", encoding="utf-8")
+        learning = acm_dir / "learning.md"
+        learning.write_text("Old content", encoding="utf-8")
 
-        write_orientation(tmp_path, "New content")
+        write_learning(tmp_path, "New content")
 
-        assert orientation.read_text(encoding="utf-8") == "New content"
+        assert learning.read_text(encoding="utf-8") == "New content"

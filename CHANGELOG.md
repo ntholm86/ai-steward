@@ -2,10 +2,23 @@
 
 ## Unreleased
 
+- **One vocabulary with Agent Cognition Skills.** Phases that do what an ACS
+  step does now carry the ACS name: REORIENT is LEARN (and "orientation" is
+  "learning"), SCAN is EXAMINE, IMPLEMENT is ACT, and GRADUATE is PROPOSE GOAL
+  (writing `goal_proposal.md`; a steward never sets its own goal, it proposes
+  one). VERIFY, REFLECT, RECORD and ESCALATE are unchanged. The CLI command
+  `reorient` is now `learn`, and config keys follow (`learn_interval`,
+  `learn_trail_budget_chars`, `learning_head_budget_chars`,
+  `learning_rules_budget_chars`, `max_tokens_examine`, `max_tokens_act`,
+  `max_tokens_learn`, `max_tokens_propose_goal`, `models.act`,
+  `models.learn`). An old key fails with a message naming the new one, and
+  unknown keys are refused instead of silently ignored. The unused
+  `vision.md` fallback is removed. "harness" stays where it is AEP's own
+  protocol (`HARNESS_ROOT`, `x-harness-session`).
 - Adds the grant: the steward's authority, confirmed by the principal as one
   `ai-steward-grant` block in the goal. No cycle runs without a current grant;
   a revoked grant stops the next cycle; the grant is re-read at the write
-  boundary, so a revocation during a cycle is honored before any file changes.
+  boundary in ACT, so a revocation during a cycle is honored before any file changes.
   The steward can never change its own memory or configuration. Each trail
   entry records the grant revision that authorized it. (EAOM LF-05 first proof.)
 - Spending is authority too: the grant requires `budget_usd`. Before every

@@ -1,4 +1,4 @@
-"""Tests for the GRADUATE phase."""
+"""Tests for the PROPOSE GOAL phase."""
 
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ from unittest.mock import MagicMock
 import pytest
 
 from ai_steward.config import AiStewardConfig, HarnessConfig, ModelAssignment, ScopeConfig
-from ai_steward.pipeline._utils import _load_current_orientation, _load_goal
-from ai_steward.pipeline.graduate import (
+from ai_steward.pipeline._utils import _load_current_learning, _load_goal
+from ai_steward.pipeline.propose_goal import (
     _extract_proposal_content,
     _load_recent_trail,
-    graduate,
+    propose_goal,
     write_proposal,
 )
 
@@ -23,7 +23,7 @@ def _make_config(repo: Path) -> AiStewardConfig:
         models=ModelAssignment(
             analyze="claude-haiku-4-5",
             propose="claude-haiku-4-5",
-            implement="claude-haiku-4-5",
+            act="claude-haiku-4-5",
             verify="claude-haiku-4-5",
             judge="claude-haiku-4-5",
         ),
@@ -88,17 +88,17 @@ class TestLoadGoal:
         assert "Superseded" not in result
 
 
-class TestLoadCurrentOrientation:
-    def test_loads_orientation(self, tmp_path: Path) -> None:
+class TestLoadCurrentLearning:
+    def test_loads_learning(self, tmp_path: Path) -> None:
         acm = tmp_path / ".acm"
         acm.mkdir()
-        (acm / "learning.md").write_text("# orientation\n\n1. Claim.", encoding="utf-8")
+        (acm / "learning.md").write_text("# learning\n\n1. Claim.", encoding="utf-8")
 
-        result = _load_current_orientation(tmp_path)
+        result = _load_current_learning(tmp_path)
         assert "Claim." in result
 
     def test_returns_placeholder_when_missing(self, tmp_path: Path) -> None:
-        result = _load_current_orientation(tmp_path)
+        result = _load_current_learning(tmp_path)
         assert "No learning.md found" in result
 
 
@@ -151,11 +151,11 @@ class TestExtractProposalContent:
 
 
 # ---------------------------------------------------------------------------
-# graduate() tests
+# propose_goal() tests
 # ---------------------------------------------------------------------------
 
 
-class TestGraduate:
+class TestProposeGoal:
     def test_calls_model_with_goal_and_trail(self, tmp_path: Path) -> None:
         acm = tmp_path / ".acm"
         acm.mkdir()
@@ -163,10 +163,10 @@ class TestGraduate:
         (acm / "audit-trail.md").write_text("## Entry\n\nNOTHING FOUND.", encoding="utf-8")
 
         config = _make_config(tmp_path)
-        proposal_text = "```markdown\n# Graduate Proposal\n\n## Classification: ACHIEVED\n```"
+        proposal_text = "```markdown\n# Goal proposal Proposal\n\n## Classification: ACHIEVED\n```"
         client = _mock_client(proposal_text)
 
-        content, in_tok, out_tok = graduate(tmp_path, config, trigger="test", client=client)
+        content, in_tok, out_tok = propose_goal(tmp_path, config, trigger="test", client=client)
 
         assert client.messages.create.called
         user_content = client.messages.create.call_args[1]["messages"][0]["content"]
@@ -181,10 +181,10 @@ class TestGraduate:
         (acm / "audit-trail.md").write_text("# Trail\n", encoding="utf-8")
 
         config = _make_config(tmp_path)
-        proposal_text = "```markdown\n# Graduate Proposal\n\n## Classification: STALE\n```"
+        proposal_text = "```markdown\n# Goal proposal Proposal\n\n## Classification: STALE\n```"
         client = _mock_client(proposal_text)
 
-        content, _, _ = graduate(tmp_path, config, trigger="test", client=client)
+        content, _, _ = propose_goal(tmp_path, config, trigger="test", client=client)
 
         assert "Classification: STALE" in content
 
@@ -201,7 +201,7 @@ class TestGraduate:
         client = MagicMock()
         client.messages.create.return_value = mock_message
 
-        content, in_tok, out_tok = graduate(tmp_path, config, trigger="test", client=client)
+        content, in_tok, out_tok = propose_goal(tmp_path, config, trigger="test", client=client)
 
         assert content == ""
         assert in_tok == 0
@@ -215,10 +215,10 @@ class TestGraduate:
 
 class TestWriteProposal:
     def test_writes_proposal_file(self, tmp_path: Path) -> None:
-        content = "# Graduate Proposal\n\n## Classification: ACHIEVED"
+        content = "# Goal proposal Proposal\n\n## Classification: ACHIEVED"
         path = write_proposal(tmp_path, content)
 
-        assert path.name == "graduate_proposal.md"
+        assert path.name == "goal_proposal.md"
         assert path.exists()
         assert "Classification: ACHIEVED" in path.read_text(encoding="utf-8")
 
@@ -232,6 +232,6 @@ class TestWriteProposal:
         write_proposal(tmp_path, "First proposal")
         write_proposal(tmp_path, "Second proposal")
 
-        content = (tmp_path / ".acm" / "graduate_proposal.md").read_text(encoding="utf-8")
+        content = (tmp_path / ".acm" / "goal_proposal.md").read_text(encoding="utf-8")
         assert "Second proposal" in content
         assert "First" not in content

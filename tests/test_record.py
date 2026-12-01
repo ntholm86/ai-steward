@@ -24,7 +24,7 @@ from ai_steward.pipeline.record import (
 _V1_MODELS = ModelAssignment(
     analyze="claude-haiku-4-5",
     propose="claude-haiku-4-5",
-    implement="claude-haiku-4-5",
+    act="claude-haiku-4-5",
     verify="claude-haiku-4-5",
     judge="claude-haiku-4-5",
 )
@@ -195,7 +195,7 @@ def git_repo(tmp_path: Path) -> Path:
     subprocess.run(
         ["git", "commit", "-m", "initial"], cwd=tmp_path, capture_output=True
     )
-    # Simulate what IMPLEMENT wrote
+    # Simulate what ACT wrote
     target.write_text("x = 1\n", encoding="utf-8")
     return tmp_path
 

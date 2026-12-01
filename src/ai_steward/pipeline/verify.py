@@ -1,6 +1,6 @@
 """VERIFY phase — tier 0, no LLM call.
 
-Runs after IMPLEMENT has applied a change. All checks are structural:
+Runs after ACT has applied a change. All checks are structural:
   1. Python syntax check (V1: Python files only)
   2. Diff size guard (modified file must stay within 50 %–200 % of original byte size)
   3. Test suite must pass with count ≥ baseline
@@ -41,7 +41,7 @@ def verify(
         repo: Repository root.
         config: Pipeline configuration (unused in V1 verify, reserved for V2).
         changed_file: Absolute path to the file that was modified.
-        original_size_bytes: Byte size of the file before IMPLEMENT ran.
+        original_size_bytes: Byte size of the file before ACT ran.
         baseline_count: Number of passing tests recorded in PRE-FLIGHT.
 
     Returns:

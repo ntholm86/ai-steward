@@ -1,4 +1,4 @@
-﻿"""IMPLEMENT phase — applies a Finding to the target repository.
+﻿"""ACT phase — applies a Finding to the target repository.
 
 One Anthropic LLM call (tier 1) via the harness proxy.
 The model receives the current file contents and the Finding, and returns
@@ -30,10 +30,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_SYSTEM_PROMPT = _prompts.IMPLEMENT_SYSTEM
+_SYSTEM_PROMPT = _prompts.ACT_SYSTEM
 
 
-def implement(
+def act(
     repo: Path,
     config: AiStewardConfig,
     finding: Finding,
@@ -44,7 +44,7 @@ def implement(
     Args:
         repo: Repository root.
         config: Pipeline configuration.
-        finding: The change to apply (produced by SCAN).
+        finding: The change to apply (produced by EXAMINE).
         client: Anthropic client. If None, creates one pointing at the harness.
                 Pass a mock client in tests to avoid real API calls.
 
@@ -83,13 +83,13 @@ def implement(
 
     try:
         response = client.messages.create(
-            model=config.models.implement,
-            max_tokens=config.max_tokens_implement,
+            model=config.models.act,
+            max_tokens=config.max_tokens_act,
             system=_SYSTEM_PROMPT,
             messages=[{"role": "user", "content": user_message}],
         )
     except AnthropicError as exc:
-        logger.warning("IMPLEMENT LLM call failed: %s", exc)
+        logger.warning("ACT LLM call failed: %s", exc)
         return False, f"LLM call failed: {exc}", 0, 0, 0
 
     # Capture token usage before extracting content

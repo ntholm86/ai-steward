@@ -18,9 +18,9 @@ def _load(name: str) -> str:
 # Public constants — one per LLM phase
 # ---------------------------------------------------------------------------
 
-SCAN_SYSTEM = _load("scan_system")
+EXAMINE_SYSTEM = _load("examine_system")
 REFLECT_SYSTEM = _load("reflect_system")
-IMPLEMENT_SYSTEM = _load("implement_system")
-REORIENT_SYSTEM = _load("reorient_system")
-GRADUATE_SYSTEM = _load("graduate_system")
+ACT_SYSTEM = _load("act_system")
+LEARN_SYSTEM = _load("learn_system")
+PROPOSE_GOAL_SYSTEM = _load("propose_goal_system")
 ESCALATE_SYSTEM = _load("escalate_system")

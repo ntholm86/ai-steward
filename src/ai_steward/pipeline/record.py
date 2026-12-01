@@ -38,18 +38,18 @@ def _model_cost_per_token(model: str) -> tuple[float, float]:
 def _estimate_cycle_cost(config: AiStewardConfig, finding: Finding) -> float:
     """Estimate total cycle cost using model-appropriate pricing.
 
-    Covers all three LLM phases: SCAN, IMPLEMENT, and REFLECT.
-    REFLECT uses models.analyze (same model as SCAN).
+    Covers all three LLM phases: EXAMINE, ACT, and REFLECT.
+    REFLECT uses models.analyze (same model as EXAMINE).
     """
-    scan_in, scan_out = _model_cost_per_token(config.models.analyze)
-    impl_in, impl_out = _model_cost_per_token(config.models.implement)
+    examine_in, examine_out = _model_cost_per_token(config.models.analyze)
+    impl_in, impl_out = _model_cost_per_token(config.models.act)
     return (
-        finding.input_tokens * scan_in
-        + finding.output_tokens * scan_out
-        + finding.impl_input_tokens * impl_in
-        + finding.impl_output_tokens * impl_out
-        + finding.reflect_input_tokens * scan_in   # REFLECT uses models.analyze
-        + finding.reflect_output_tokens * scan_out
+        finding.input_tokens * examine_in
+        + finding.output_tokens * examine_out
+        + finding.act_input_tokens * impl_in
+        + finding.act_output_tokens * impl_out
+        + finding.reflect_input_tokens * examine_in   # REFLECT uses models.analyze
+        + finding.reflect_output_tokens * examine_out
     )
 
 
@@ -65,10 +65,10 @@ def record(
     Args:
         repo: Repository root.
         config: Pipeline configuration — used for model-appropriate cost estimation.
-        finding: The change that was applied by IMPLEMENT.
+        finding: The change that was applied by ACT.
         diff: Output of ``git diff HEAD -- <file>`` captured before staging.
         harness_session_paths: Repo-relative paths to all harness session files
-            created during this pipeline run (SCAN + IMPLEMENT + REFLECT), or
+            created during this pipeline run (EXAMINE + ACT + REFLECT), or
             None / empty when the harness was not running.
 
     Returns:
@@ -144,8 +144,8 @@ def _build_entry(
         + f"**File:** `{finding.file}`  \n"
         f"**Authority:** grant revision {finding.grant_revision if finding.grant_revision is not None else 'unknown'}  \n"
         f"**Tokens:** "
-        f"SCAN {finding.input_tokens}/{finding.output_tokens} "
-        f"\u2014 IMPL {finding.impl_input_tokens}/{finding.impl_output_tokens} "
+        f"EXAMINE {finding.input_tokens}/{finding.output_tokens} "
+        f"\u2014 ACT {finding.act_input_tokens}/{finding.act_output_tokens} "
         f"\u2014 REFLECT {finding.reflect_input_tokens}/{finding.reflect_output_tokens} "
         f"\u2014 cycle est. ${cycle_cost:.5f} USD  \n"
         f"**Harness sessions:** {session_line}  \n\n"

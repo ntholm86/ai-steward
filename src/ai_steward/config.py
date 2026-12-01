@@ -11,12 +11,38 @@ from __future__ import annotations
 
 import warnings
 from pathlib import Path
-from pydantic import BaseModel, field_validator, model_validator
+from typing import Any
 
-# Known lens names for the SCAN phase.
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+# Keys renamed to the ACS vocabulary (2026-12-01); an old key fails loudly, never silently.
+_RENAMED_KEYS = {
+    "reorient_interval": "learn_interval",
+    "reorient_trail_budget_chars": "learn_trail_budget_chars",
+    "orient_head_budget_chars": "learning_head_budget_chars",
+    "orient_rules_budget_chars": "learning_rules_budget_chars",
+    "max_tokens_scan": "max_tokens_examine",
+    "max_tokens_implement": "max_tokens_act",
+    "max_tokens_reorient": "max_tokens_learn",
+    "max_tokens_graduate": "max_tokens_propose_goal",
+}
+_RENAMED_MODELS = {"implement": "act", "reorient": "learn"}
+
+
+def _refuse_renamed(data: Any, renamed: dict[str, str], where: str) -> Any:
+    if isinstance(data, dict):
+        old = [k for k in renamed if k in data]
+        if old:
+            raise ValueError(
+                "; ".join(f"{where}{k} was renamed to {where}{renamed[k]}" for k in old)
+                + " (ACS vocabulary)"
+            )
+    return data
+
+# Known lens names for the EXAMINE phase.
 # Built-in lenses correspond to Steps 1–2 in the system prompt; extended lenses
-# are injected between Step 2 and Step 3 by _build_system_prompt() in scan.py.
-_KNOWN_SCAN_LENSES: frozenset[str] = frozenset({
+# are injected between Step 2 and Step 3 by _build_system_prompt() in examine.py.
+_KNOWN_EXAMINE_LENSES: frozenset[str] = frozenset({
     "mandate", "examination",          # built-in
     "security", "overburden", "performance", "waste",  # extended
 })
@@ -32,6 +58,8 @@ _KNOWN_REFLECT_LENSES: frozenset[str] = frozenset({
 
 class HarnessConfig(BaseModel):
     """Connection config for agent-evidence-proxy (port 8474 by default)."""
+
+    model_config = ConfigDict(extra="forbid")
 
     endpoint: str = "http://localhost:8474"
 
@@ -53,7 +81,7 @@ class ModelAssignment(BaseModel):
 
         analyze: "claude-haiku-4-5"
         propose: "claude-haiku-4-5"
-        implement: "claude-haiku-4-5"
+        act: "claude-haiku-4-5"
         verify: "claude-haiku-4-5"
         judge: "claude-haiku-4-5"
         reflect: "claude-haiku-4-5"
@@ -65,30 +93,50 @@ class ModelAssignment(BaseModel):
 
         analyze: "claude-haiku-4-5"      # fast, cheap analysis
         propose: "claude-opus-4-5"        # high-quality proposal
-        implement: "claude-sonnet-4-5"    # balanced implementation
+        act: "claude-sonnet-4-5"    # balanced implementation
         verify: "gpt-4o"                  # adversarial — different family from propose
         judge: "gemini-2.5-pro"           # third-family gate
         reflect: "claude-haiku-4-5"       # cheap reflection (quality matters less)
     """
 
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_renamed(cls, data: Any) -> Any:
+        return _refuse_renamed(data, _RENAMED_MODELS, "models.")
+
     analyze: str
     propose: str
-    implement: str
+    act: str
     verify: str
     judge: str
     reflect: str | None = None  # defaults to analyze for backward compatibility
-    reorient: str | None = None  # defaults to analyze for backward compatibility
+    learn: str | None = None  # defaults to analyze for backward compatibility
 
 
 class ScopeConfig(BaseModel):
     """Controls which files the execution layer may read and write."""
+
+    model_config = ConfigDict(extra="forbid")
 
     allowed: list[str] = []  # glob patterns; empty means all files
     blocked: list[str] = []  # glob patterns; always applied after allowed
 
 
 class AiStewardConfig(BaseModel):
-    """Top-level configuration loaded from .ai-steward.yaml in the target repo."""
+    """Top-level configuration loaded from .ai-steward.yaml in the target repo.
+
+    Unknown keys are refused, so a mistyped or renamed key never silently falls
+    back to a default.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_renamed(cls, data: Any) -> Any:
+        return _refuse_renamed(data, _RENAMED_KEYS, "")
 
     repo: Path
     harness: HarnessConfig = HarnessConfig()
@@ -98,22 +146,22 @@ class AiStewardConfig(BaseModel):
     reflect_lenses: list[str] = ["prediction", "model_claim", "blind_spot"]  # lenses applied in REFLECT phase; default mirrors current three-item structure
     max_iterations: int = 10
     budget_usd: float = 5.0
-    max_tokens_scan: int = 4096     # SCAN phase token budget; 1024 was too small for 5-step reasoning
-    max_tokens_implement: int = 4096  # IMPLEMENT phase token budget for full file rewrites
+    max_tokens_examine: int = 4096     # EXAMINE phase token budget; 1024 was too small for 5-step reasoning
+    max_tokens_act: int = 4096  # ACT phase token budget for full file rewrites
     max_tokens_reflect: int = 400   # REFLECT phase token budget for post-implementation reasoning
-    max_tokens_reorient: int = 8192  # REORIENT phase token budget — needs large context for full trail
-    max_tokens_graduate: int = 4096  # GRADUATE phase token budget — classification + proposal
+    max_tokens_learn: int = 8192  # LEARN phase token budget — needs large context for full trail
+    max_tokens_propose_goal: int = 4096  # PROPOSE GOAL phase token budget — classification + proposal
     max_tokens_escalate: int = 2048  # ESCALATE phase token budget — focused failure diagnosis
     escalate_streak: int = 3  # auto-ESCALATE after N consecutive failures (0 disables)
     input_cost_per_million_tokens: float = 1.00   # $/1M input tokens; default matches claude-haiku-4-5
     output_cost_per_million_tokens: float = 5.00  # $/1M output tokens; default matches claude-haiku-4-5
-    reorient_interval: int = 5  # auto-trigger REORIENT every N successful cycles (0 disables)
-    reorient_trail_budget_chars: int = 50000  # character budget for audit-trail.md in REORIENT context
-    learning_budget_chars: int = 5000  # character budget for generated/trail-markers.md in SCAN orient context (tail-first)
-    orient_head_budget_chars: int = 2000  # character budget for learning.md arc-claims head in SCAN context
-    orient_rules_budget_chars: int = 3000  # character budget for the "Active operational rules" section in SCAN context
+    learn_interval: int = 5  # auto-trigger LEARN every N successful cycles (0 disables)
+    learn_trail_budget_chars: int = 50000  # character budget for audit-trail.md in LEARN context
+    learning_budget_chars: int = 5000  # character budget for generated/trail-markers.md in EXAMINE orient context (tail-first)
+    learning_head_budget_chars: int = 2000  # character budget for learning.md arc-claims head in EXAMINE context
+    learning_rules_budget_chars: int = 3000  # character budget for the "Active operational rules" section in EXAMINE context
     acm_scope_depth: int = 4  # how many parent .acm/ directories to consult (org/workspace/team hierarchies)
-    goal_budget_chars: int = 3000  # total character budget for goal.md excerpts in SCAN context
+    goal_budget_chars: int = 3000  # total character budget for goal.md excerpts in EXAMINE context
     binary_heuristic_bytes: int = 8192  # first N bytes inspected for NUL byte (binary file detection)
     default_skip_dirs: list[str] = [  # directories skipped when scope.allowed is empty
         ".acm", ".git", ".harness",
@@ -128,11 +176,11 @@ class AiStewardConfig(BaseModel):
     @field_validator("lenses")
     @classmethod
     def lenses_known_names(cls, v: list[str]) -> list[str]:
-        unknown = [ln for ln in v if ln not in _KNOWN_SCAN_LENSES]
+        unknown = [ln for ln in v if ln not in _KNOWN_EXAMINE_LENSES]
         if unknown:
             warnings.warn(
-                f"Unknown lenses will be silently ignored by SCAN: {unknown}. "
-                f"Known lenses: {sorted(_KNOWN_SCAN_LENSES)}",
+                f"Unknown lenses will be silently ignored by EXAMINE: {unknown}. "
+                f"Known lenses: {sorted(_KNOWN_EXAMINE_LENSES)}",
                 UserWarning,
                 stacklevel=2,
             )
@@ -170,6 +218,6 @@ class AiStewardConfig(BaseModel):
         """Default optional model fields to analyze for backward compatibility."""
         if self.models.reflect is None:
             self.models.reflect = self.models.analyze
-        if self.models.reorient is None:
-            self.models.reorient = self.models.analyze
+        if self.models.learn is None:
+            self.models.learn = self.models.analyze
         return self

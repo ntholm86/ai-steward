@@ -1,6 +1,6 @@
 ﻿"""V1 pipeline orchestrator for ai-steward.
 
-One cycle: PRE-FLIGHT → SCAN → IMPLEMENT → VERIFY → RECORD
+One cycle: PRE-FLIGHT → EXAMINE → ACT → VERIFY → RECORD
 Stops before release: the staged change waits for operator review.
 
 Full phase specification, gate conditions, and data types are in:
@@ -21,10 +21,10 @@ from ai_steward.harness import BudgetExceeded, harness_session, is_reachable
 from ai_steward.memory import resolve_scope
 from ai_steward.pipeline._types import Finding, LoopResult
 from ai_steward.pipeline._utils import run_verify_command
-from ai_steward.pipeline.implement import implement
+from ai_steward.pipeline.act import act
 from ai_steward.pipeline.record import record
 from ai_steward.pipeline.reflect import reflect
-from ai_steward.pipeline.scan import scan
+from ai_steward.pipeline.examine import examine
 from ai_steward.pipeline.verify import verify
 from ai_steward.rollback import rollback_file
 
@@ -217,18 +217,18 @@ def _switch_back(repo: Path, branch: str) -> bool:
 def _estimate_cycle_cost(finding: "Finding", config: "AiStewardConfig") -> float:
     """Estimate LLM cost for one cycle from Finding token counts.
 
-    Sums SCAN + IMPLEMENT + REFLECT tokens (input and output separately).
-    nothing_found cycles return 0 because their SCAN tokens are not stored
+    Sums EXAMINE + ACT + REFLECT tokens (input and output separately).
+    nothing_found cycles return 0 because their EXAMINE tokens are not stored
     on Finding (finding is None in that case) — a known V1 undercount.
     """
     total_in = (
         finding.input_tokens
-        + finding.impl_input_tokens
+        + finding.act_input_tokens
         + finding.reflect_input_tokens
     )
     total_out = (
         finding.output_tokens
-        + finding.impl_output_tokens
+        + finding.act_output_tokens
         + finding.reflect_output_tokens
     )
     return (
@@ -293,7 +293,7 @@ def preflight(repo: Path, config: AiStewardConfig) -> tuple[bool, str, int]:
 def run(repo: Path, config: AiStewardConfig) -> LoopResult:
     """Run one V1 pipeline cycle.
 
-    PRE-FLIGHT → SCAN → IMPLEMENT → VERIFY → RECORD
+    PRE-FLIGHT → EXAMINE → ACT → VERIFY → RECORD
     Stops before release: the staged change waits for operator review.
     No cycle runs without a current grant from the principal's goal; the
     refusal happens before any LLM call and changes nothing.
@@ -325,25 +325,25 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
     written: Path | None = None
     try:
         with harness_session(repo, config.harness) as harness_ctx:
-            finding = scan(repo, config)
+            finding = examine(repo, config)
             if finding is None:
                 return LoopResult(
                     status="nothing_found",
                     finding=None,
                     diff=None,
-                    acm_entry="SCAN: no actionable improvement found",
+                    acm_entry="EXAMINE: no actionable improvement found",
                 )
             finding.grant_revision = grant.revision
 
-            ok, reason, original_size, impl_in_tok, impl_out_tok = implement(repo, config, finding)
-            finding.impl_input_tokens = impl_in_tok
-            finding.impl_output_tokens = impl_out_tok
+            ok, reason, original_size, act_in_tok, act_out_tok = act(repo, config, finding)
+            finding.act_input_tokens = act_in_tok
+            finding.act_output_tokens = act_out_tok
             if not ok:
                 return LoopResult(
-                    status="implement_failed",
+                    status="act_failed",
                     finding=finding,
                     diff=None,
-                    acm_entry=f"IMPLEMENT FAILED: {reason}",
+                    acm_entry=f"ACT FAILED: {reason}",
                     cycle_cost_usd=_estimate_cycle_cost(finding, config),
                 )
 
@@ -361,7 +361,7 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
                 )
 
             # REFLECT is an LLM call — inside the harness context so its session
-            # is captured alongside SCAN and IMPLEMENT.
+            # is captured alongside EXAMINE and ACT.
             reflection, refl_in_tok, refl_out_tok = reflect(repo, config, finding, diff)
             finding.reflection = reflection
             finding.reflect_input_tokens = refl_in_tok
@@ -377,7 +377,7 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
         )
 
     # session_paths populated in harness_session’s finally block — contains
-    # all .jsonl files created during this run (SCAN + IMPLEMENT + REFLECT).
+    # all .jsonl files created during this run (EXAMINE + ACT + REFLECT).
     # harness_ctx is None when the session is mocked (tests) — handled gracefully.
     harness_session_paths = (
         harness_ctx.get("session_paths", []) if isinstance(harness_ctx, dict) else []

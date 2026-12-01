@@ -1,7 +1,7 @@
 """Shared data types for the ai-steward pipeline phases.
 
 Defining these here breaks the circular import that would otherwise exist
-between loop.py (orchestrator) and the phase modules (scan, implement,
+between loop.py (orchestrator) and the phase modules (examine, act,
 record), all of which need Finding as an input or output type.
 """
 
@@ -13,7 +13,7 @@ from typing import Literal
 
 @dataclass
 class Finding:
-    """Output of the SCAN phase: one improvement worth making."""
+    """Output of the EXAMINE phase: one improvement worth making."""
 
     file: str
     description: str
@@ -22,8 +22,8 @@ class Finding:
     risk: Literal["low", "medium", "high"]
     input_tokens: int = 0
     output_tokens: int = 0
-    impl_input_tokens: int = 0
-    impl_output_tokens: int = 0
+    act_input_tokens: int = 0
+    act_output_tokens: int = 0
     blind_spot: str = ""
     prediction: str = ""
     examination_summary: str = ""
@@ -37,7 +37,7 @@ class Finding:
 class LoopResult:
     """Outcome of one complete pipeline cycle."""
 
-    status: Literal["proposed", "verify_failed", "nothing_found", "preflight_failed", "implement_failed", "budget_exhausted"]
+    status: Literal["proposed", "verify_failed", "nothing_found", "preflight_failed", "act_failed", "budget_exhausted"]
     finding: Finding | None
     diff: str | None
     acm_entry: str
