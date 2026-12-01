@@ -175,6 +175,15 @@ def _trail_files(scope: MemoryScope) -> list[Path]:
     return files
 
 
+def last_trail_entry(repo: Path) -> str:
+    """The newest record id (bound), the legacy trail file, or 'no trail' — what a reading covers."""
+    files = _trail_files(resolve_scope(repo))
+    if not files:
+        return "no trail"
+    newest = files[-1]
+    return newest.stem if newest.parent.name == "records" else newest.name
+
+
 def trail_exists(repo: Path) -> bool:
     return bool(_trail_files(resolve_scope(repo)))
 

@@ -241,12 +241,13 @@ class TestLearn:
 
 
 class TestWriteLearning:
-    def test_writes_file(self, tmp_path: Path) -> None:
-        content = "# learning.md — test\n\nContent here."
-        path = write_learning(tmp_path, content)
+    def test_creates_the_file_with_one_addendum(self, tmp_path: Path) -> None:
+        path = write_learning(tmp_path, "### Claims\n\n1. **A claim.**", trigger="manual")
 
-        assert path.exists()
-        assert path.read_text(encoding="utf-8") == content
+        text = path.read_text(encoding="utf-8")
+        assert text.startswith(f"# learning.md — {tmp_path.name}\n")
+        assert "## LEARN addendum — " in text and "(trigger: manual; trail through no trail)" in text
+        assert "1. **A claim.**" in text
 
     def test_creates_acm_directory(self, tmp_path: Path) -> None:
         content = "# learning.md — test\n\nContent here."
@@ -254,12 +255,20 @@ class TestWriteLearning:
 
         assert (tmp_path / ".acm").is_dir()
 
-    def test_overwrites_existing(self, tmp_path: Path) -> None:
+    def test_never_rewrites_existing_learning(self, tmp_path: Path) -> None:
+        """The Learn contract: earlier learning survives byte for byte, line endings included."""
         acm_dir = tmp_path / ".acm"
         acm_dir.mkdir()
         learning = acm_dir / "learning.md"
-        learning.write_text("Old content", encoding="utf-8")
+        original = b"# learning.md\r\n\r\n1. **Written by a person.**\r\n"
+        learning.write_bytes(original)
+        (acm_dir / "audit-trail.md").write_text("## 2026-01-01 — x\n", encoding="utf-8")
 
-        write_learning(tmp_path, "New content")
+        write_learning(tmp_path, "### Claims\n\n1. **First run.**", trigger="auto")
+        write_learning(tmp_path, "### Claims\n\n1. **Second run.**", trigger="manual")
 
-        assert learning.read_text(encoding="utf-8") == "New content"
+        after = learning.read_bytes()
+        assert after.startswith(original)
+        assert after.count(b"## LEARN addendum") == 2
+        assert b"trail through audit-trail.md" in after
+        assert b"\r\n" in after[len(original):] and b"\n\n" not in after.replace(b"\r\n", b"")

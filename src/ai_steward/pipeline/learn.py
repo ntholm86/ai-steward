@@ -1,6 +1,7 @@
 """LEARN phase — arc-level reading of the improvement trail.
 
-Reads the full audit-trail.md, forms arc-claims, and rewrites learning.md.
+Reads the full trail, forms arc-claims, and appends one dated addendum to
+learning.md (the Learn contract: earlier learning is never rewritten).
 This is the robot's equivalent of the human-driven Learn skill.
 
 Token tier: 2 (needs large context for full trail reading).
@@ -24,7 +25,7 @@ from typing import TYPE_CHECKING
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.harness import anthropic_client
-from ai_steward.memory import acm_dir, read_trail, trail_exists, trail_location
+from ai_steward.memory import acm_dir, last_trail_entry, read_trail, trail_exists, trail_location
 from ai_steward.pipeline import _prompts
 from ai_steward.pipeline._utils import _load_current_learning, _load_goal, _load_learning
 
@@ -159,17 +160,31 @@ Target name: {repo.name}
     return learning_content, input_tokens, output_tokens
 
 
-def write_learning(repo: Path, content: str) -> Path:
-    """Write the new learning.md content to disk.
+def write_learning(repo: Path, content: str, trigger: str = "manual") -> Path:
+    """Append one dated LEARN addendum to learning.md; never rewrite what is there.
 
-    Creates the memory directory (bound scope dir, or legacy .acm/) if it
-    doesn't exist. Returns the path to the written file.
+    Learning written by people, by Agent Cognition Skills' Learn or by earlier
+    runs is kept byte for byte: the Learn contract changes the file by small
+    sourced items. The heading, including the last trail entry this reading
+    covers, is written by code, not by the model.
     """
     memory_dir = acm_dir(repo)
     memory_dir.mkdir(parents=True, exist_ok=True)
-
     learning_file = memory_dir / "learning.md"
-    learning_file.write_text(content, encoding="utf-8")
 
-    logger.info("Wrote %s (%d chars)", learning_file, len(content))
+    heading = (
+        f"## LEARN addendum — {date.today().isoformat()} "
+        f"(trigger: {trigger}; trail through {last_trail_entry(repo)})"
+    )
+    existing = learning_file.read_bytes() if learning_file.exists() else b""
+    eol = "\r\n" if b"\r\n" in existing else "\n"
+    addendum = f"\n{heading}\n\n{content.strip()}\n".replace("\n", eol)
+    if not existing.strip():
+        learning_file.write_bytes(f"# learning.md — {repo.name}{eol}{addendum}".encode("utf-8"))
+    else:
+        lead = b"" if existing.endswith(b"\n") else eol.encode()
+        with learning_file.open("ab") as fh:  # append only: earlier text is never rewritten
+            fh.write(lead + addendum.encode("utf-8"))
+
+    logger.info("Appended a LEARN addendum to %s (%d chars)", learning_file, len(content))
     return learning_file

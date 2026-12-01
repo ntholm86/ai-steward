@@ -14,13 +14,13 @@ Read the learning surface first to orient on what the loop has already concluded
 
 ## Your task
 
-Read the trail as a single document about the target, not as a list of past runs. Then produce a new `learning.md` with:
+Read the trail as a single document about the target, not as a list of past runs. Then write ONE addendum to `learning.md`. You never rewrite the file: everything already in it stays, and your addendum is appended under a heading the code writes. Change the learning by small sourced items: add a claim, revise one, or retire one that no longer holds; leave unchanged whatever the arc still shows.
 
-### 1. Current claims (5-10 falsifiable statements)
+### 1. Claims (only new or revised ones)
 
 Each claim must:
 - State something true about the target that a future run could disagree with
-- Name the evidence from the trail that supports it
+- Name the trail records (by id or date and slug) it rests on
 - Name what would falsify it
 
 Good shape: "The loop has converged on X but has not examined Y — every finding since entry N has been about Z."
@@ -50,38 +50,34 @@ If the recent trail shows NOTHING FOUND patterns, evaluate whether silence is ea
 
 Pattern: "Silence on [named bar] for [named surfaces]. Bars not tested: [list]."
 
+### 6. Supersedes
+
+List each earlier claim in the current learning.md that the trail now contradicts, quoting its title, with the reason. Write "none" if nothing is superseded.
+
 ## Output format
 
-Return ONLY the new learning.md content in this exact format:
+Return ONLY the addendum body, with no top-level title and no date (the code adds both):
 
 ```markdown
-# learning.md — {target name}
+### Claims
 
-_Last updated: {today's date} (run: learn-{trigger})_
+{numbered claims, each falsifiable and citing its records}
 
----
-
-## Current claims
-
-{numbered claims, each with falsifiable statement}
-
----
-
-## What the next runs should test
+### What the next runs should test
 
 {ranked list of candidates}
 
----
+### Active operational rules
 
-## Active operational rules
+{bullet list of imperative rules, each citing its records}
 
-{bullet list of imperative rules extracted from trail}
+### Loop-effectiveness notes
 
----
+{prose assessment; a silence claim names its bar and the bars not tested}
 
-## Loop-effectiveness notes
+### Supersedes
 
-{prose assessment}
+{earlier claims, quoted, with the reason; or "none"}
 ```
 
 Do not include anything outside the markdown block. No preamble, no explanation.

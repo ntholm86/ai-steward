@@ -392,10 +392,10 @@ def init(repo: str) -> None:
 @main.command()
 @click.argument("repo", type=click.Path(exists=True))
 def learn(repo: str) -> None:
-    """Run arc-level trail reading and rewrite learning.md.
+    """Read the whole trail and append a LEARN addendum to learning.md.
 
     LEARN reads the full audit trail, forms arc-claims about the target,
-    and rewrites learning.md in the repository's memory (.acm/ or its bound
+    and appends them to learning.md in the repository's memory (.acm/ or its bound
     scope). This gives the pipeline fresh learning
     for subsequent EXAMINE calls.
 
@@ -439,7 +439,7 @@ def learn(repo: str) -> None:
     except BudgetExceeded as exc:
         click.echo(f"STOPPED: {exc}", err=True)
         sys.exit(1)
-    learning_path = write_learning(repo_path, content)
+    learning_path = write_learning(repo_path, content, trigger="manual")
 
     click.echo(f"LEARN complete")
     click.echo(f"  Tokens:  {in_tok} in / {out_tok} out")
@@ -593,7 +593,7 @@ def run_loop(repo: str) -> None:
                                 content, in_tok, out_tok = learn_phase(
                                     repo_path, config, trigger="auto"
                                 )
-                            write_learning(repo_path, content)
+                            write_learning(repo_path, content, trigger="auto")
                             click.echo(f"LEARN complete ({in_tok} in / {out_tok} out)")
                 elif result.status == "nothing_found":
                     nothing_found_streak += 1

@@ -299,6 +299,16 @@ def test_bound_record_carries_the_acm_envelope(bound: tuple[Path, Path, Path]) -
     assert fields["independent-evidence-receipt"] == ledger
 
 
+def test_last_trail_entry_names_the_newest_bound_record(bound: tuple[Path, Path, Path]) -> None:
+    from ai_steward.memory import last_trail_entry
+
+    repo, _, _ = bound
+    assert last_trail_entry(repo) == "no trail"
+    write_trail_entry(repo, "\n---\n\n## one\n", "ai-steward-one")
+    newest = write_trail_entry(repo, "\n---\n\n## two\n", "ai-steward-two")
+    assert last_trail_entry(repo) == newest.stem
+
+
 def test_trail_slug_is_bounded_and_clean() -> None:
     finding = _finding()
     finding.description = "Ünïcode & Symbols: " + "very long " * 20

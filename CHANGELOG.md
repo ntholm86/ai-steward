@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **LEARN keeps the Learn contract.** It no longer replaces `learning.md`: it
+  appends one dated addendum whose heading (date, trigger, and the last trail
+  entry read) is written by code. Earlier learning, whether written by people,
+  by Agent Cognition Skills' Learn or by earlier runs, is kept byte for byte;
+  claims that no longer hold are listed under "Supersedes" rather than deleted.
+
 - **One vocabulary with Agent Cognition Skills.** Phases that do what an ACS
   step does now carry the ACS name: REORIENT is LEARN (and "orientation" is
   "learning"), SCAN is EXAMINE, IMPLEMENT is ACT, and GRADUATE is PROPOSE GOAL
