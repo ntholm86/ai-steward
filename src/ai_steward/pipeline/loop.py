@@ -1,6 +1,6 @@
 ﻿"""V1 pipeline orchestrator for ai-steward.
 
-One cycle: PRE-FLIGHT → EXAMINE → ACT → VERIFY → RECORD
+One cycle: PRE-FLIGHT → EXAMINE → (checkpoint) → ACT → VERIFY → REFLECT → RECORD
 Stops before release: the staged change waits for operator review.
 
 Full phase specification, gate conditions, and data types are in:
@@ -299,7 +299,7 @@ def preflight(repo: Path, config: AiStewardConfig) -> tuple[bool, str, int]:
 def run(repo: Path, config: AiStewardConfig) -> LoopResult:
     """Run one V1 pipeline cycle.
 
-    PRE-FLIGHT → EXAMINE → ACT → VERIFY → RECORD
+    PRE-FLIGHT → EXAMINE → (checkpoint) → ACT → VERIFY → REFLECT → RECORD
     Stops before release: the staged change waits for operator review.
     No cycle runs without a current grant from the principal's goal; the
     refusal happens before any LLM call and changes nothing.
