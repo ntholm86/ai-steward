@@ -260,6 +260,46 @@ def test_run_loop_stops_on_budget_limit(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert "Budget limit" in result.output
 
+
+def test_run_loop_stops_at_the_grant_budget(tmp_path: Path) -> None:
+    """The grant's budget bounds spending even when config allows more."""
+    from conftest import write_grant
+
+    (tmp_path / ".ai-steward.yaml").write_text(_MINIMAL_CONFIG + "budget_usd: 5.0\n", encoding="utf-8")
+    write_grant(tmp_path, budget="0.05")
+    cycle = LoopResult(status="proposed", finding=_make_finding(), diff="", acm_entry="e", cycle_cost_usd=0.03)
+    runner = CliRunner()
+    with patch("ai_steward.cli.pipeline_run", return_value=cycle) as mock_run:
+        result = runner.invoke(main, ["run-loop", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "grant budget $0.05" in result.output
+    assert mock_run.call_count == 2
+
+
+def test_narrowing_the_grant_budget_mid_run_stops_the_next_cycle(tmp_path: Path) -> None:
+    """A budget the principal lowers during the run applies at the next cycle boundary."""
+    from conftest import write_grant
+
+    (tmp_path / ".ai-steward.yaml").write_text(_MINIMAL_CONFIG + "budget_usd: 0\n", encoding="utf-8")
+    write_grant(tmp_path, budget="5.0")
+    cycle = LoopResult(status="proposed", finding=_make_finding(), diff="", acm_entry="e", cycle_cost_usd=0.03)
+    calls = []
+
+    def fake_run(*_a: object) -> LoopResult:
+        calls.append(1)
+        if len(calls) == 1:
+            write_grant(tmp_path, budget="0.02")
+        return cycle
+
+    runner = CliRunner()
+    with patch("ai_steward.cli.pipeline_run", side_effect=fake_run):
+        result = runner.invoke(main, ["run-loop", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "grant budget $0.02" in result.output
+    assert len(calls) == 1
+
 def test_run_loop_batches_proposals_on_review_branch(tmp_path: Path) -> None:
     """End-to-end with real git: 2 proposals, then convergence.
 
@@ -371,7 +411,7 @@ def test_doctor_passes_when_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     # Operator writes a real goal (removes the template markers)
     (tmp_path / ".acm" / "goal.md").write_text(
         "# Goal\n\nImprove type safety across the codebase.\n\n"
-        "```ai-steward-grant\nrevision: 2\nallowed: [\"**\"]\nsafe_state: Stop.\n```\n",
+        "```ai-steward-grant\nrevision: 2\nallowed: [\"**\"]\nbudget_usd: 5\nsafe_state: Stop.\n```\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")

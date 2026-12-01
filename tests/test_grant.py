@@ -15,13 +15,14 @@ def _goal(body: str) -> str:
     return f"<!-- current-goal: complete -->\n```ai-steward-grant\n{body}```\n<!-- goal-history -->\n"
 
 
-_VALID = 'revision: 3\nallowed: ["src/**"]\nblocked: ["src/secret/**"]\nsafe_state: Stop.\n'
-_ALL = 'revision: 1\nallowed: ["**"]\nsafe_state: Stop.\n'
+_VALID = 'revision: 3\nallowed: ["src/**"]\nblocked: ["src/secret/**"]\nbudget_usd: 2\nsafe_state: Stop.\n'
+_ALL = 'revision: 1\nallowed: ["**"]\nbudget_usd: 1.5\nsafe_state: Stop.\n'
 
 
 def test_parse_valid_grant_and_permits(tmp_path: Path) -> None:
     grant = parse_grant(_goal(_VALID))
     assert grant.revision == 3
+    assert grant.budget_usd == 2.0
     assert grant.permits(tmp_path, "src/a/b.py")
     assert not grant.permits(tmp_path, "docs/readme.md")
     assert not grant.permits(tmp_path, "src/secret/key.py")
@@ -67,10 +68,12 @@ def test_a_symlink_cannot_reach_a_protected_file(tmp_path: Path) -> None:
     ("text", "why"),
     [
         ("# Goal\nno grant here\n", "no ai-steward-grant block"),
-        (_goal('revision: 1\nallowed: ["**"]\n'), "no safe state"),
+        (_goal('revision: 1\nallowed: ["**"]\nbudget_usd: 1\n'), "no safe state"),
+        (_goal('revision: 1\nallowed: ["**"]\nsafe_state: Stop.\n'), "budget_usd"),
+        (_goal('revision: 1\nallowed: ["**"]\nbudget_usd: 0\nsafe_state: Stop.\n'), "budget_usd"),
         (_goal(_VALID + "revoked: true\n"), "revoked"),
         (_goal(_VALID + "push: true\n"), "unknown grant fields"),
-        (_goal('revision: 1\nallowed: []\nsafe_state: Stop.\n'), "empty"),
+        (_goal('revision: 1\nallowed: []\nbudget_usd: 1\nsafe_state: Stop.\n'), "empty"),
         # history grants nothing, with or without the current-goal marker
         (f"# Goal\n<!-- goal-history -->\n```ai-steward-grant\n{_ALL}```\n", "no ai-steward-grant block"),
         # a commented-out or nested grant grants nothing

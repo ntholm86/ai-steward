@@ -8,6 +8,9 @@
   boundary, so a revocation during a cycle is honored before any file changes.
   The steward can never change its own memory or configuration. Each trail
   entry records the grant revision that authorized it. (EAOM LF-05 first proof.)
+- Spending is authority too: the grant requires `budget_usd`, and `run-loop`
+  stops once spending reaches it, re-reading the grant every cycle; config may
+  lower the limit, never raise it.
 
 ## v0.1.0 - 2026-11-28
 

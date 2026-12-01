@@ -7,6 +7,7 @@ the goal has ``<!-- current-goal: complete -->`` / ``<!-- goal-history -->``)::
     revision: 1
     allowed: ["src/**", "tests/**"]
     blocked: []
+    budget_usd: 5.0
     safe_state: Stop before the next change; finished work stays on the review branch.
     ```
 
@@ -32,7 +33,7 @@ _HISTORY = "<!-- goal-history -->"
 _TAG = "ai-steward-grant"
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^`\s]*)[^`]*$")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-_FIELDS = {"revision", "allowed", "blocked", "safe_state", "revoked"}
+_FIELDS = {"revision", "allowed", "blocked", "budget_usd", "safe_state", "revoked"}
 
 # The steward may never change its own memory or configuration.
 _NEVER = (".acm/**", ".ai-steward.yaml")
@@ -47,6 +48,7 @@ class Grant:
     revision: int
     allowed: tuple[str, ...]
     blocked: tuple[str, ...]
+    budget_usd: float
     safe_state: str
 
     def permits(self, repo: Path, rel_path: str | Path) -> bool:
@@ -162,6 +164,9 @@ def parse_grant(goal_text: str) -> Grant:
     revision = data.get("revision")
     if not isinstance(revision, int) or isinstance(revision, bool) or revision < 1:
         raise GrantError("'revision' must be a positive integer")
+    budget = data.get("budget_usd")
+    if isinstance(budget, bool) or not isinstance(budget, (int, float)) or budget <= 0:
+        raise GrantError("'budget_usd' must be a positive number; spending is authority too")
     safe_state = data.get("safe_state")
     if not isinstance(safe_state, str) or not safe_state.strip():
         raise GrantError("no safe state is declared; no authority without one")
@@ -169,6 +174,7 @@ def parse_grant(goal_text: str) -> Grant:
         revision=revision,
         allowed=_patterns(data, "allowed", required=True),
         blocked=_patterns(data, "blocked", required=False),
+        budget_usd=float(budget),
         safe_state=safe_state.strip(),
     )
 

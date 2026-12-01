@@ -215,6 +215,7 @@ To confirm it, edit the fields and change the fence tag from `yaml` to
 revision: 1
 allowed: ["src/**", "tests/**"]   # what the steward may change
 blocked: []                        # always refused, even if allowed
+budget_usd: 5.0                    # total spend allowed per run, in USD
 safe_state: Stop before the next change; finished work stays on the review branch.
 ```
 """
@@ -437,6 +438,24 @@ def reorient(repo: str) -> None:
     click.echo("The next SCAN will read this fresh orientation.")
 
 
+def _spend_limit(repo: Path, config: AiStewardConfig) -> tuple[float | None, str]:
+    """The spend limit for this run: the grant's budget, narrowed by config.
+
+    Re-read every cycle so a narrowed or revoked grant applies at the next
+    cycle boundary. Config may lower the limit, never raise it.
+    """
+    try:
+        granted: float | None = load_grant(repo).budget_usd
+    except GrantError:
+        granted = None  # the next cycle's grant check refuses to run
+    configured = config.budget_usd if config.budget_usd > 0 else None
+    if granted is None:
+        return configured, "config"
+    if configured is not None and configured < granted:
+        return configured, "config"
+    return granted, f"grant budget ${granted:.2f}"
+
+
 @main.command("run-loop")
 @click.argument("repo", type=click.Path(exists=True))
 def run_loop(repo: str) -> None:
@@ -618,10 +637,11 @@ def run_loop(repo: str) -> None:
                 return
 
         total_cost_usd += result.cycle_cost_usd
-        if config.budget_usd > 0 and total_cost_usd >= config.budget_usd:
+        limit, source = _spend_limit(repo_path, config)
+        if limit is not None and total_cost_usd >= limit:
             click.echo(
                 f"\nBudget limit reached: ${total_cost_usd:.4f} spent"
-                f" >= ${config.budget_usd:.2f} limit. Stopping."
+                f" >= ${limit:.2f} limit ({source}). Stopping."
             )
             _finish()
             return

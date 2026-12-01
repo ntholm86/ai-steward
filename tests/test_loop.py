@@ -224,7 +224,7 @@ def _pass_preflight(monkeypatch: pytest.MonkeyPatch, baseline: int = 5, *, grant
     if grant:
         monkeypatch.setattr(
             "ai_steward.pipeline.loop.load_grant",
-            lambda _r: Grant(revision=1, allowed=("**",), blocked=(), safe_state="Stop."),
+            lambda _r: Grant(revision=1, allowed=("**",), blocked=(), budget_usd=5.0, safe_state="Stop."),
         )
     monkeypatch.setattr("ai_steward.pipeline.loop._is_git_repo", lambda _r: True)
     monkeypatch.setattr("ai_steward.pipeline.loop._is_git_clean", lambda _r: True)

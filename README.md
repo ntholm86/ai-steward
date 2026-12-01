@@ -87,11 +87,12 @@ The agent reads this before every SCAN. Be honest about trade-offs.
 revision: 1
 allowed: ["src/**", "tests/**"]   # what the steward may change
 blocked: []                        # always refused, even if allowed
+budget_usd: 5.0                    # total spend allowed per run, in USD
 safe_state: Stop before the next change; finished work stays on the review branch.
 ```
 ````
 
-**The grant is the steward's authority.** You confirm it in the goal; the steward reads it but never writes it. Code checks it before every cycle and again just before any file is written: with no grant, a revoked grant (`revoked: true`), a grant without a safe state, or an unknown field, no cycle runs and nothing changes. The steward can never change `.acm/**` or `.ai-steward.yaml`, whatever the grant says. `ai-steward init` writes an unconfirmed example (fenced as `yaml`); retag it `ai-steward-grant` to confirm it, and `ai-steward doctor` reports whether a grant is current.
+**The grant is the steward's authority.** You confirm it in the goal; the steward reads it but never writes it. Code checks it before every cycle and again just before any file is written: with no grant, a revoked grant (`revoked: true`), a grant without a safe state or budget, or an unknown field, no cycle runs and nothing changes. `run-loop` stops once spending reaches the grant's `budget_usd`, re-read every cycle; `budget_usd` in `.ai-steward.yaml` may lower that limit, never raise it. The steward can never change `.acm/**` or `.ai-steward.yaml`, whatever the grant says. `ai-steward init` writes an unconfirmed example (fenced as `yaml`); retag it `ai-steward-grant` to confirm it, and `ai-steward doctor` reports whether a grant is current.
 
 **Run:**
 
