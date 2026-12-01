@@ -102,7 +102,7 @@ def _registered_memories() -> list[Path]:
 
 def _binding_roots(binding: Path) -> set[str] | None:
     try:
-        data = json.loads(binding.read_text(encoding="utf-8"))
+        data = json.loads(binding.read_text(encoding="utf-8-sig"))  # tolerate a byte-order mark
         roots = data["root_commits"]
         if not isinstance(roots, list):
             raise TypeError("root_commits is not a list")

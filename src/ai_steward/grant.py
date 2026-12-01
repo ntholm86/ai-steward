@@ -141,12 +141,18 @@ def path_matches(path: Path, pattern: str) -> bool:
     return match(0, 0)
 
 
+def _marker(text: str, marker: str) -> int:
+    """Offset of ``marker`` on a line of its own, or -1; a mention inside prose is not the marker."""
+    m = re.search(rf"^[ \t]*{re.escape(marker)}[ \t]*$", text, re.MULTILINE)
+    return m.start() if m else -1
+
+
 def _current_section(text: str) -> str:
     """The current goal: everything before the history marker, from the current marker if present."""
-    end = text.find(_HISTORY)
+    end = _marker(text, _HISTORY)
     if end != -1:
         text = text[:end]
-    start = text.find(_CURRENT)
+    start = _marker(text, _CURRENT)
     return text[start:] if start != -1 else text
 
 

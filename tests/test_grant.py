@@ -87,6 +87,15 @@ def test_invalid_grants_are_refused(text: str, why: str) -> None:
         parse_grant(text)
 
 
+def test_a_marker_mentioned_in_prose_does_not_end_the_current_goal() -> None:
+    """Only a marker on its own line counts; goals mention the markers in their text."""
+    text = (
+        "<!-- current-goal: complete -->\nThe history below the `<!-- goal-history -->` marker matters.\n"
+        f"```ai-steward-grant\n{_ALL}```\n<!-- goal-history -->\n"
+    )
+    assert parse_grant(text).revision == 1
+
+
 def test_a_grant_in_history_does_not_count_twice() -> None:
     history = f"```ai-steward-grant\n{_ALL}```\n"
     assert parse_grant(_goal(_VALID) + history).revision == 3

@@ -17,6 +17,9 @@
   zone). It is checked on every read of the grant, including before each model
   call and at the write boundary, against a clock that never runs backwards
   within the process.
+- Fixes: a goal that mentions `<!-- goal-history -->` in its text no longer
+  hides the grant (markers count only on a line of their own), and memory
+  bindings written with a byte-order mark are read instead of ignored.
 
 ## v0.1.0 - 2026-11-28
 

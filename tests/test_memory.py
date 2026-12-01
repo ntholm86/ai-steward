@@ -97,6 +97,18 @@ def test_unbound_repo_uses_legacy_acm(tmp_path: Path) -> None:
     assert acm_dir(tmp_path) == tmp_path / ".acm"
 
 
+def test_binding_with_a_byte_order_mark_is_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Editors on Windows often write a BOM; the binding must still resolve."""
+    repo = tmp_path / "work"
+    commit = _git_repo(repo)
+    mem = _make_memory(tmp_path / "mem", {})
+    scope = mem / "repositories" / "x"
+    scope.mkdir(parents=True)
+    (scope / "repository.json").write_text(json.dumps({"root_commits": [commit]}), encoding="utf-8-sig")
+    _register(tmp_path, monkeypatch, mem)
+    assert resolve_scope(repo).dir == scope
+
+
 def test_git_repo_without_matching_binding_is_unbound(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = tmp_path / "work"
     _git_repo(repo)
