@@ -29,7 +29,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 _TRAIL_FILE = "audit-trail.md"
-_AGENT_LINE = "ai-steward (autonomous engine; the model is recorded under AEP sessions)"
+_AGENT_LINE = "ai-steward (the model is recorded under AEP sessions)"
 
 _warned: set[str] = set()
 
@@ -259,6 +259,7 @@ def _record_content(
         f"- repository: {scope.dir.name} @ {_head(repo)}",
         f"- mandate: {_mandate(scope)}",
         f"- agent: {_AGENT_LINE}",
+        "- actor-mode: autonomous",
         f"- authority: {authority}",
         f"- session: {session}",
         *(f"- {name}: {value}" for name, value in _STATE_FIELDS),

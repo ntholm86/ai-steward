@@ -230,7 +230,7 @@ def test_bound_record_creates_new_file_with_header(bound: tuple[Path, Path, Path
     assert lines[1] == f"- record: {target.stem}"
     assert re.fullmatch(r"- time: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", lines[3])  # ISO 8601
     assert "- scope: repositories/x" in lines
-    assert any(line.startswith("- agent: ai-steward (autonomous engine") for line in lines)
+    assert any(line.startswith("- agent: ai-steward (") for line in lines)
     assert not content.startswith("\n---")
     assert "**[!DECISION]**" in content
 
@@ -284,13 +284,14 @@ def test_bound_record_carries_the_acm_envelope(bound: tuple[Path, Path, Path]) -
 
     text = next((scope_dir / "records").glob("*.md")).read_text(encoding="utf-8")
     fields = dict(re.findall(r"^- ([a-z-]+): (.*)$", text, re.M))
-    for name in ("record", "format", "time", "scope", "repository", "mandate", "agent", "authority", "session",
+    for name in ("record", "format", "time", "scope", "repository", "mandate", "agent", "actor-mode", "authority", "session",
                  "sensitivity-or-data-class", "retention-state", "retention-policy-revision",
                  "training-use-policy", "provenance", "source-or-derivation", "conflict-state",
                  "projection-state", "submission-state", "acceptance-receipt",
                  "independent-evidence-state", "independent-evidence-receipt"):
         assert name in fields, name
     assert fields["format"] == "1"
+    assert fields["actor-mode"] == "autonomous"
     assert fields["authority"] == "grant revision 4"
     assert fields["session"] == "01KZSESSION"
     assert fields["mandate"].startswith("sha256:")

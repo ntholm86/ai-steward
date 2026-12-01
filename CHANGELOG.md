@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Records say the work was autonomous.** Every steward record carries
+  `actor-mode: autonomous` (ACM R-16). It shows who did the work; it does not
+  change how much the record is trusted, which follows its tier and evidence.
+
 - **Breaking: the evidence proxy is called AEP everywhere.** Following AEP's
   own rename, the client speaks `x-aep-session`; the config key `harness:` is
   now `aep:` (the old key fails, naming the new one); the module
