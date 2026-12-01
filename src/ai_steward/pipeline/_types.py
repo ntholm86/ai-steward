@@ -37,7 +37,7 @@ class Finding:
 class LoopResult:
     """Outcome of one complete pipeline cycle."""
 
-    status: Literal["proposed", "verify_failed", "nothing_found", "preflight_failed", "implement_failed"]
+    status: Literal["proposed", "verify_failed", "nothing_found", "preflight_failed", "implement_failed", "budget_exhausted"]
     finding: Finding | None
     diff: str | None
     acm_entry: str

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.grant import GrantError, load_grant
-from ai_steward.harness import harness_session, is_reachable
+from ai_steward.harness import BudgetExceeded, harness_session, is_reachable
 from ai_steward.memory import resolve_scope
 from ai_steward.pipeline._types import Finding, LoopResult
 from ai_steward.pipeline._utils import run_verify_command
@@ -26,6 +26,7 @@ from ai_steward.pipeline.record import record
 from ai_steward.pipeline.reflect import reflect
 from ai_steward.pipeline.scan import scan
 from ai_steward.pipeline.verify import verify
+from ai_steward.rollback import rollback_file
 
 logger = logging.getLogger(__name__)
 
@@ -319,47 +320,61 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
             preflight_failure=reason,
         )
 
-    with harness_session(repo, config.harness) as harness_ctx:
-        finding = scan(repo, config)
-        if finding is None:
-            return LoopResult(
-                status="nothing_found",
-                finding=None,
-                diff=None,
-                acm_entry="SCAN: no actionable improvement found",
-            )
-        finding.grant_revision = grant.revision
+    # A model call refused for budget stops the cycle; a change already written
+    # is rolled back, so the safe state holds no half-finished work.
+    written: Path | None = None
+    try:
+        with harness_session(repo, config.harness) as harness_ctx:
+            finding = scan(repo, config)
+            if finding is None:
+                return LoopResult(
+                    status="nothing_found",
+                    finding=None,
+                    diff=None,
+                    acm_entry="SCAN: no actionable improvement found",
+                )
+            finding.grant_revision = grant.revision
 
-        ok, reason, original_size, impl_in_tok, impl_out_tok = implement(repo, config, finding)
-        finding.impl_input_tokens = impl_in_tok
-        finding.impl_output_tokens = impl_out_tok
-        if not ok:
-            return LoopResult(
-                status="implement_failed",
-                finding=finding,
-                diff=None,
-                acm_entry=f"IMPLEMENT FAILED: {reason}",
-                cycle_cost_usd=_estimate_cycle_cost(finding, config),
-            )
+            ok, reason, original_size, impl_in_tok, impl_out_tok = implement(repo, config, finding)
+            finding.impl_input_tokens = impl_in_tok
+            finding.impl_output_tokens = impl_out_tok
+            if not ok:
+                return LoopResult(
+                    status="implement_failed",
+                    finding=finding,
+                    diff=None,
+                    acm_entry=f"IMPLEMENT FAILED: {reason}",
+                    cycle_cost_usd=_estimate_cycle_cost(finding, config),
+                )
 
-        diff = _get_diff(repo, finding.file)
-        changed_file = repo / finding.file
-        ok, reason = verify(repo, config, changed_file, original_size, baseline_count)
-        if not ok:
-            return LoopResult(
-                status="verify_failed",
-                finding=finding,
-                diff=diff,
-                acm_entry=f"VERIFY FAILED: {reason}",
-                cycle_cost_usd=_estimate_cycle_cost(finding, config),
-            )
+            diff = _get_diff(repo, finding.file)
+            changed_file = repo / finding.file
+            written = changed_file
+            ok, reason = verify(repo, config, changed_file, original_size, baseline_count)
+            if not ok:
+                return LoopResult(
+                    status="verify_failed",
+                    finding=finding,
+                    diff=diff,
+                    acm_entry=f"VERIFY FAILED: {reason}",
+                    cycle_cost_usd=_estimate_cycle_cost(finding, config),
+                )
 
-        # REFLECT is an LLM call — inside the harness context so its session
-        # is captured alongside SCAN and IMPLEMENT.
-        reflection, refl_in_tok, refl_out_tok = reflect(repo, config, finding, diff)
-        finding.reflection = reflection
-        finding.reflect_input_tokens = refl_in_tok
-        finding.reflect_output_tokens = refl_out_tok
+            # REFLECT is an LLM call — inside the harness context so its session
+            # is captured alongside SCAN and IMPLEMENT.
+            reflection, refl_in_tok, refl_out_tok = reflect(repo, config, finding, diff)
+            finding.reflection = reflection
+            finding.reflect_input_tokens = refl_in_tok
+            finding.reflect_output_tokens = refl_out_tok
+    except BudgetExceeded as exc:
+        if written is not None:
+            rollback_file(repo, written)
+        return LoopResult(
+            status="budget_exhausted",
+            finding=None,
+            diff=None,
+            acm_entry=f"BUDGET: {exc}",
+        )
 
     # session_paths populated in harness_session’s finally block — contains
     # all .jsonl files created during this run (SCAN + IMPLEMENT + REFLECT).

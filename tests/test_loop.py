@@ -352,6 +352,36 @@ def test_revoked_grant_stops_the_next_cycle(tmp_path: Path, monkeypatch: pytest.
     assert (tmp_path / "f.py").read_text() == "x = 1\n"
 
 
+def test_budget_refusal_after_a_write_rolls_the_change_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A call refused for budget after IMPLEMENT wrote leaves no half-finished change on disk."""
+    from ai_steward.harness import BudgetExceeded
+
+    _git_repo_with_commit(tmp_path)
+    (tmp_path / "f.py").write_text("x = 1\n")
+    _git(tmp_path, "add", "f.py")
+    _git(tmp_path, "commit", "-m", "f")
+    original = (tmp_path / "f.py").read_text()
+    _pass_preflight(monkeypatch)
+    _scan_counter(monkeypatch)
+
+    def write_change(repo: Path, *_a: object, **_k: object) -> tuple[bool, str, int, int, int]:
+        (repo / "f.py").write_text("x = 2\n")
+        return True, "", 10, 0, 0
+
+    def refuse(*_a: object, **_k: object) -> tuple[str, int, int]:
+        raise BudgetExceeded("limit reached")
+
+    monkeypatch.setattr("ai_steward.pipeline.loop.implement", write_change)
+    monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "diff")
+    monkeypatch.setattr("ai_steward.pipeline.loop.verify", lambda *_a, **_k: (True, ""))
+    monkeypatch.setattr("ai_steward.pipeline.loop.reflect", refuse)
+
+    result = run(tmp_path, _reachable_config(tmp_path))
+
+    assert result.status == "budget_exhausted"
+    assert (tmp_path / "f.py").read_text() == original
+
+
 # ---------------------------------------------------------------------------
 # cycle cost estimation
 # ---------------------------------------------------------------------------
@@ -395,8 +425,8 @@ def test_cycle_cost_nonzero_for_proposed(tmp_path: Path, monkeypatch: pytest.Mon
 
     assert result.status == "proposed"
     # total_in = 1000 + 800 + 400 = 2200; total_out = 200 + 300 + 100 = 600
-    # cost = 2200 * 0.80/1e6 + 600 * 4.00/1e6 = 0.00176 + 0.0024 = 0.00416
-    expected = 2200 * 0.80 / 1_000_000 + 600 * 4.00 / 1_000_000
+    # cost = 2200 * 1.00/1e6 + 600 * 5.00/1e6 = 0.0022 + 0.003 = 0.0052
+    expected = 2200 * 1.00 / 1_000_000 + 600 * 5.00 / 1_000_000
     assert abs(result.cycle_cost_usd - expected) < 1e-9
 
 # ---------------------------------------------------------------------------

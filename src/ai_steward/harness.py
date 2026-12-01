@@ -14,17 +14,20 @@ Set base_url in the provider SDK to the value returned by anthropic_base_url().
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import socket
 import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from ai_steward.config import HarnessConfig
 from ai_steward.memory import resolve_scope
+from ai_steward.pricing import CACHE_WRITE_MULTIPLIER, cost_per_token
 
 if TYPE_CHECKING:
     import anthropic
@@ -92,6 +95,92 @@ def anthropic_base_url(config: HarnessConfig) -> str:
     return config.endpoint
 
 
+# ---------------------------------------------------------------------------
+# Spending: every model call is checked against the remaining budget first
+# ---------------------------------------------------------------------------
+
+_FRAMING_TOKENS = 64  # per-request overhead beyond the payload text, generous
+
+
+class BudgetExceeded(RuntimeError):
+    """A model call was refused because it could exceed the remaining budget."""
+
+
+class SpendGuard:
+    """Run-scoped spend ledger enforced before each model call.
+
+    ``limit`` is called before every call, so a budget the principal narrows
+    or revokes applies to the very next call. A call is refused when its
+    worst-case cost could take spending past the limit; its actual cost is
+    charged afterwards.
+    """
+
+    def __init__(self, limit: Callable[[], float | None]) -> None:
+        self._limit = limit
+        self.spent = 0.0
+
+    def admit(self, model: str, max_tokens: int, payload_bytes: int) -> float:
+        """Return the call's worst-case cost, or raise :class:`BudgetExceeded`."""
+        limit = self._limit()
+        if limit is None:
+            raise BudgetExceeded("no spending limit can be established (no current grant)")
+        in_rate, out_rate = cost_per_token(model, ceiling_for_unknown=True)
+        # Each input token covers at least one byte of the request, so bytes bound tokens.
+        worst = (payload_bytes + _FRAMING_TOKENS) * in_rate * CACHE_WRITE_MULTIPLIER + max_tokens * out_rate
+        if self.spent + worst > limit:
+            raise BudgetExceeded(
+                f"a call could cost up to ${worst:.4f}; ${self.spent:.4f} of the ${limit:.2f} limit is spent"
+            )
+        return worst
+
+    def charge(self, amount: float) -> None:
+        self.spent += amount
+
+
+_active_guard: SpendGuard | None = None
+
+
+@contextmanager
+def spend_guard(limit: Callable[[], float | None]) -> Iterator[SpendGuard]:
+    """Make every model call in this context subject to ``limit``."""
+    global _active_guard
+    previous, guard = _active_guard, SpendGuard(limit)
+    _active_guard = guard
+    try:
+        yield guard
+    finally:
+        _active_guard = previous
+
+
+def _guarded(create: Callable[..., Any], guard: SpendGuard) -> Callable[..., Any]:
+    def create_within_budget(**kwargs: Any) -> Any:
+        model = str(kwargs.get("model", ""))
+        payload = json.dumps([kwargs.get("system"), kwargs.get("messages")], default=str)
+        worst = guard.admit(model, int(kwargs.get("max_tokens", 0)), len(payload.encode("utf-8")))
+        try:
+            response = create(**kwargs)
+        except BaseException:
+            guard.charge(worst)  # a failed call may still have been billed
+            raise
+        try:
+            in_rate, out_rate = cost_per_token(model, ceiling_for_unknown=True)
+            usage = response.usage
+            written = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+            read = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
+            cost = (
+                int(usage.input_tokens) * in_rate
+                + written * in_rate * CACHE_WRITE_MULTIPLIER
+                + read * in_rate
+                + int(usage.output_tokens) * out_rate
+            )
+        except (AttributeError, TypeError, ValueError):
+            cost = worst  # usage unknown: charge the worst case
+        guard.charge(cost)
+        return response
+
+    return create_within_budget
+
+
 def anthropic_client(config: HarnessConfig) -> "anthropic.Anthropic":
     """Anthropic SDK client pre-configured for the harness proxy.
 
@@ -119,16 +208,26 @@ def anthropic_client(config: HarnessConfig) -> "anthropic.Anthropic":
             "Wrap this call inside 'with harness_session(repo, config.harness):'."
         )
 
+    guard = _active_guard
+    if guard is None:
+        raise RuntimeError(
+            "anthropic_client() called without an active spend_guard(). "
+            "Spending is authority: every model call needs a budget from the grant."
+        )
+
     default_headers: dict[str, str] = {"Accept-Encoding": "identity"}
     if run_id:
         # Groups all calls sharing this run_id into one ledger file. The proxy
         # accepts only [A-Za-z0-9_-]{1,64}; a ULID qualifies.
         default_headers["X-Harness-Session"] = run_id
 
-    return _anthropic.Anthropic(
+    client = _anthropic.Anthropic(
         base_url=config.endpoint,
         http_client=_httpx.Client(headers=default_headers),
+        max_retries=0,  # each attempt must pass the spend guard on its own
     )
+    client.messages.create = _guarded(client.messages.create, guard)  # type: ignore[method-assign]
+    return client
 
 
 @contextmanager

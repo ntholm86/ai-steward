@@ -12,7 +12,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from ai_steward.config import HarnessConfig
-from ai_steward.harness import anthropic_base_url, anthropic_client, harness_session, is_reachable
+from ai_steward.harness import (
+    BudgetExceeded,
+    anthropic_base_url,
+    anthropic_client,
+    harness_session,
+    is_reachable,
+    spend_guard,
+)
 
 
 def test_is_reachable_returns_false_when_nothing_listening() -> None:
@@ -48,7 +55,7 @@ def test_anthropic_client_raises_outside_harness_session() -> None:
 def test_anthropic_client_does_not_raise_inside_harness_session(tmp_path: Path) -> None:
     """anthropic_client() must not raise when HARNESS_SESSION_ID is set."""
     config = HarnessConfig()
-    with harness_session(tmp_path, config):
+    with spend_guard(lambda: 1.0), harness_session(tmp_path, config):
         # We only assert no RuntimeError is raised — not that a live client works.
         try:
             anthropic_client(config)
@@ -143,7 +150,7 @@ def test_anthropic_client_sends_run_id_as_x_harness_session(tmp_path: Path) -> N
     config = HarnessConfig()
     with patch("anthropic.Anthropic") as mock_cls:
         mock_cls.return_value = MagicMock()
-        with harness_session(tmp_path, config) as ctx:
+        with spend_guard(lambda: 1.0), harness_session(tmp_path, config) as ctx:
             run_id = ctx["run_id"]
             anthropic_client(config)
 
@@ -163,7 +170,7 @@ def test_all_lm_calls_in_one_iteration_share_x_harness_session(tmp_path: Path) -
     config = HarnessConfig()
     with patch("anthropic.Anthropic") as mock_cls:
         mock_cls.return_value = MagicMock()
-        with harness_session(tmp_path, config) as ctx:
+        with spend_guard(lambda: 1.0), harness_session(tmp_path, config) as ctx:
             run_id = ctx["run_id"]
             anthropic_client(config)  # SCAN
             anthropic_client(config)  # IMPLEMENT
@@ -213,3 +220,75 @@ def test_one_session_file_per_iteration_when_proxy_groups_by_run_id(tmp_path: Pa
     assert unique_sids == {run_id}, (
         f"Session file must contain only entries with sid={run_id!r}. Found: {unique_sids!r}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Spend guard: spending is checked before every model call
+# ---------------------------------------------------------------------------
+
+
+def _raw_client(input_tokens: int = 1000, output_tokens: int = 100) -> MagicMock:
+    """A mock SDK client; anthropic_client() puts the real spend guard around it."""
+    raw = MagicMock()
+    raw.messages.create.return_value.usage.input_tokens = input_tokens
+    raw.messages.create.return_value.usage.output_tokens = output_tokens
+    raw.messages.create.return_value.usage.cache_creation_input_tokens = 0
+    raw.messages.create.return_value.usage.cache_read_input_tokens = 0
+    return raw
+
+
+def test_anthropic_client_requires_a_spend_guard(tmp_path: Path) -> None:
+    config = HarnessConfig()
+    with harness_session(tmp_path, config):
+        with pytest.raises(RuntimeError, match="spend_guard"):
+            anthropic_client(config)
+
+
+def test_spend_guard_refuses_a_call_that_could_pass_the_limit_and_charges_actual_use(tmp_path: Path) -> None:
+    """Checked before the call, against the worst case; charged after, from usage."""
+    config = HarnessConfig()
+    raw = _raw_client()
+    inner = raw.messages.create  # the real call, which the guard wraps
+    limit: list[float | None] = [1.0]
+    with patch("anthropic.Anthropic", return_value=raw):
+        with spend_guard(lambda: limit[0]) as guard, harness_session(tmp_path, config):
+            client = anthropic_client(config)
+            kwargs = {"model": "claude-haiku-4-5", "max_tokens": 1000, "system": "s",
+                      "messages": [{"role": "user", "content": "hi"}]}
+            client.messages.create(**kwargs)
+            assert inner.call_count == 1
+            # 1000 in at $1/M + 100 out at $5/M
+            assert abs(guard.spent - (1000 * 1.00 + 100 * 5.00) / 1_000_000) < 1e-12
+
+            limit[0] = guard.spent + 0.001  # narrowed: the next call's worst case no longer fits
+            with pytest.raises(BudgetExceeded):
+                client.messages.create(**kwargs)
+            assert inner.call_count == 1  # refused before the call
+
+            limit[0] = None  # grant revoked
+            with pytest.raises(BudgetExceeded, match="no current grant"):
+                client.messages.create(**{**kwargs, "max_tokens": 1})
+            assert inner.call_count == 1
+
+
+def test_spend_guard_prices_unknown_models_at_the_dearest_tier() -> None:
+    from ai_steward.harness import SpendGuard
+
+    guard = SpendGuard(lambda: 1.0)
+    cheap = guard.admit("claude-haiku-4-5", 1000, 0)
+    unknown = guard.admit("some-new-model", 1000, 0)
+    assert unknown > cheap
+
+
+def test_a_failed_call_is_charged_its_worst_case_and_the_client_does_not_retry(tmp_path: Path) -> None:
+    """A call that raises may still have been billed; SDK retries would bypass the guard."""
+    config = HarnessConfig()
+    raw = _raw_client()
+    raw.messages.create.side_effect = TimeoutError("upstream timed out")
+    with patch("anthropic.Anthropic", return_value=raw) as mock_cls:
+        with spend_guard(lambda: 1.0) as guard, harness_session(tmp_path, config):
+            client = anthropic_client(config)
+            with pytest.raises(TimeoutError):
+                client.messages.create(model="claude-haiku-4-5", max_tokens=100, messages=[])
+            assert guard.spent > 0
+    assert mock_cls.call_args.kwargs["max_retries"] == 0

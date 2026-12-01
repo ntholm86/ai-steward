@@ -21,36 +21,18 @@ from pathlib import Path
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.memory import write_trail_entry
+from ai_steward.pricing import FALLBACK_PRICING, MODEL_PRICING, cost_per_token
 from ai_steward.pipeline._types import Finding
 
 logger = logging.getLogger(__name__)
 
-# Pricing table (USD / token) for known Anthropic models.
-# Source: https://www.anthropic.com/pricing — update when pricing changes.
-# Unknown models fall back to haiku-4-5 as a conservative baseline estimate.
-# Keys are base model names without date suffixes — _model_cost_per_token()
-# matches by prefix so that date-versioned IDs (e.g. claude-haiku-4-5-20251001)
-# resolve to the correct base tier.
-_MODEL_PRICING: dict[str, tuple[float, float]] = {
-    "claude-haiku-4-5":   (0.80 / 1_000_000,  4.00 / 1_000_000),
-    "claude-sonnet-4-5":  (3.00 / 1_000_000, 15.00 / 1_000_000),
-    "claude-sonnet-4-6":  (3.00 / 1_000_000, 15.00 / 1_000_000),
-    "claude-opus-4-5":    (15.00 / 1_000_000, 75.00 / 1_000_000),
-}
-_FALLBACK_PRICING: tuple[float, float] = (0.80 / 1_000_000, 4.00 / 1_000_000)
+_MODEL_PRICING = MODEL_PRICING
+_FALLBACK_PRICING = FALLBACK_PRICING
 
 
 def _model_cost_per_token(model: str) -> tuple[float, float]:
-    """Return (input_cost_per_token, output_cost_per_token) for a model.
-
-    Matches by prefix so that date-versioned IDs such as
-    ``claude-haiku-4-5-20251001`` resolve to the correct base-model tier.
-    Unknown models fall back to the haiku-4-5 baseline.
-    """
-    for key, pricing in _MODEL_PRICING.items():
-        if model == key or model.startswith(key + "-"):
-            return pricing
-    return _FALLBACK_PRICING
+    """Estimated (input, output) USD per token; unknown models use the haiku baseline."""
+    return cost_per_token(model)
 
 
 def _estimate_cycle_cost(config: AiStewardConfig, finding: Finding) -> float:

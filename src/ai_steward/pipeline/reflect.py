@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ai_steward.config import AiStewardConfig
-from ai_steward.harness import anthropic_client
+from ai_steward.harness import BudgetExceeded, anthropic_client
 from ai_steward.pipeline import _prompts
 from ai_steward.pipeline._types import Finding
 
@@ -139,6 +139,8 @@ def reflect(
             return "", _in_tok, _out_tok
         text = getattr(block, "text", "") or ""
         return text.strip(), _in_tok, _out_tok
+    except BudgetExceeded:
+        raise  # a refused call is a stop, not an optional-phase failure
     except Exception:
         # reflect() must never raise — it is an optional phase.
         # Catch covers both the LLM call and any content-extraction edge cases.

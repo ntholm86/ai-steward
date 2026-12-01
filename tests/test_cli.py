@@ -240,65 +240,37 @@ def test_run_loop_no_allow_dirty_warning_when_true(tmp_path: Path) -> None:
     assert "allow_dirty" not in result.output
 
 
-def test_run_loop_stops_on_budget_limit(tmp_path: Path) -> None:
-    """Loop stops cleanly when cumulative cost reaches budget_usd."""
-    config_text = _MINIMAL_CONFIG + "budget_usd: 0.05\n"
-    (tmp_path / ".ai-steward.yaml").write_text(config_text, encoding="utf-8")
-
-    expensive_cycle = LoopResult(
-        status="proposed",
-        finding=_make_finding(),
-        diff="--- a\n+++ b\n",
-        acm_entry="entry",
-        cycle_cost_usd=0.03,
-    )
+def test_run_loop_stops_when_a_call_is_refused_for_budget(tmp_path: Path) -> None:
+    """A model call refused for budget ends the run cleanly."""
+    (tmp_path / ".ai-steward.yaml").write_text(_MINIMAL_CONFIG, encoding="utf-8")
+    refused = LoopResult(status="budget_exhausted", finding=None, diff=None, acm_entry="BUDGET: limit reached")
     runner = CliRunner()
-    with patch("ai_steward.cli.pipeline_run", return_value=expensive_cycle):
+    with patch("ai_steward.cli.pipeline_run", return_value=refused) as mock_run:
         result = runner.invoke(main, ["run-loop", str(tmp_path)])
 
-    # After 2 cycles: 0.03 + 0.03 = 0.06 >= 0.05 → stops
     assert result.exit_code == 0, result.output
-    assert "Budget limit" in result.output
+    assert "Budget limit reached" in result.output
+    assert mock_run.call_count == 1
 
 
-def test_run_loop_stops_at_the_grant_budget(tmp_path: Path) -> None:
-    """The grant's budget bounds spending even when config allows more."""
+def test_spend_limit_is_the_grant_budget_narrowed_by_config(tmp_path: Path) -> None:
+    """The grant sets the ceiling; config may lower it, never raise it; no grant, no spending."""
     from conftest import write_grant
 
-    (tmp_path / ".ai-steward.yaml").write_text(_MINIMAL_CONFIG + "budget_usd: 5.0\n", encoding="utf-8")
+    from ai_steward.cli import _spend_limit
+    from ai_steward.config import AiStewardConfig, ModelAssignment
+
+    models = ModelAssignment(analyze="m", propose="m", implement="m", verify="m", judge="m")
+    loose = AiStewardConfig(repo=tmp_path, models=models, budget_usd=5.0)
+    tight = AiStewardConfig(repo=tmp_path, models=models, budget_usd=0.01)
+
+    assert _spend_limit(tmp_path, loose) == (None, "no current grant")
     write_grant(tmp_path, budget="0.05")
-    cycle = LoopResult(status="proposed", finding=_make_finding(), diff="", acm_entry="e", cycle_cost_usd=0.03)
-    runner = CliRunner()
-    with patch("ai_steward.cli.pipeline_run", return_value=cycle) as mock_run:
-        result = runner.invoke(main, ["run-loop", str(tmp_path)])
+    assert _spend_limit(tmp_path, loose)[0] == 0.05
+    assert _spend_limit(tmp_path, tight)[0] == 0.01
+    write_grant(tmp_path, budget="0.02")  # narrowed mid-run: the next read sees it
+    assert _spend_limit(tmp_path, loose)[0] == 0.02
 
-    assert result.exit_code == 0, result.output
-    assert "grant budget $0.05" in result.output
-    assert mock_run.call_count == 2
-
-
-def test_narrowing_the_grant_budget_mid_run_stops_the_next_cycle(tmp_path: Path) -> None:
-    """A budget the principal lowers during the run applies at the next cycle boundary."""
-    from conftest import write_grant
-
-    (tmp_path / ".ai-steward.yaml").write_text(_MINIMAL_CONFIG + "budget_usd: 0\n", encoding="utf-8")
-    write_grant(tmp_path, budget="5.0")
-    cycle = LoopResult(status="proposed", finding=_make_finding(), diff="", acm_entry="e", cycle_cost_usd=0.03)
-    calls = []
-
-    def fake_run(*_a: object) -> LoopResult:
-        calls.append(1)
-        if len(calls) == 1:
-            write_grant(tmp_path, budget="0.02")
-        return cycle
-
-    runner = CliRunner()
-    with patch("ai_steward.cli.pipeline_run", side_effect=fake_run):
-        result = runner.invoke(main, ["run-loop", str(tmp_path)])
-
-    assert result.exit_code == 0, result.output
-    assert "grant budget $0.02" in result.output
-    assert len(calls) == 1
 
 def test_run_loop_batches_proposals_on_review_branch(tmp_path: Path) -> None:
     """End-to-end with real git: 2 proposals, then convergence.
@@ -358,10 +330,6 @@ def test_run_loop_batches_proposals_on_review_branch(tmp_path: Path) -> None:
     review = branches.strip().lstrip("* ").splitlines()[0].strip()
     count = git("rev-list", "--count", f"main..{review}").stdout.strip()
     assert count == "2"
-
-# ---------------------------------------------------------------------------
-# doctor tests
-# ---------------------------------------------------------------------------
 
 
 def test_doctor_reports_all_failures_with_remediation(tmp_path: Path) -> None:

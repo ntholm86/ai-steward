@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.grant import GrantError, load_grant
-from ai_steward.harness import harness_session, is_reachable
+from ai_steward.harness import BudgetExceeded, harness_session, is_reachable, spend_guard
 from ai_steward.memory import (
     MemoryResolutionError,
     MemoryScope,
@@ -80,9 +80,13 @@ def run(repo: str) -> None:
         click.echo(f"Invalid .ai-steward.yaml: {exc}", err=True)
         sys.exit(1)
 
-    result = pipeline_run(repo_path, config)
+    with spend_guard(lambda: _spend_limit(repo_path, config)[0]):
+        result = pipeline_run(repo_path, config)
 
-    if result.status == "proposed":
+    if result.status == "budget_exhausted":
+        click.echo(f"STOPPED: {result.acm_entry}", err=True)
+        sys.exit(1)
+    elif result.status == "proposed":
         assert result.finding is not None
         f = result.finding
         click.echo(
@@ -142,8 +146,8 @@ escalate_streak: 3          # auto-ESCALATE after N consecutive failures (0 disa
 # Per-token cost rates for budget_usd enforcement (dollars per 1 million tokens).
 # Default matches claude-haiku-4-5 pricing. Update for your model.
 # See https://www.anthropic.com/pricing for current rates.
-input_cost_per_million_tokens: 0.80
-output_cost_per_million_tokens: 4.00
+input_cost_per_million_tokens: 1.00
+output_cost_per_million_tokens: 5.00
 
 learning_budget_chars: 5000        # chars of generated/trail-markers.md delivered to SCAN (tail-first; 500 was ~1 marker)
 orient_head_budget_chars: 2000     # chars of learning.md arc-claims head delivered to SCAN
@@ -427,8 +431,13 @@ def reorient(repo: str) -> None:
         sys.exit(1)
 
     click.echo(f"REORIENT: Reading trail and forming arc-claims...")
-    with harness_session(repo_path, config.harness):
-        content, in_tok, out_tok = reorient_phase(repo_path, config, trigger="manual")
+    try:
+        with spend_guard(lambda: _spend_limit(repo_path, config)[0]), \
+                harness_session(repo_path, config.harness):
+            content, in_tok, out_tok = reorient_phase(repo_path, config, trigger="manual")
+    except BudgetExceeded as exc:
+        click.echo(f"STOPPED: {exc}", err=True)
+        sys.exit(1)
     orientation_path = write_orientation(repo_path, content)
 
     click.echo(f"REORIENT complete")
@@ -439,18 +448,16 @@ def reorient(repo: str) -> None:
 
 
 def _spend_limit(repo: Path, config: AiStewardConfig) -> tuple[float | None, str]:
-    """The spend limit for this run: the grant's budget, narrowed by config.
+    """The spend limit: the grant's budget, narrowed by config.
 
-    Re-read every cycle so a narrowed or revoked grant applies at the next
-    cycle boundary. Config may lower the limit, never raise it.
+    Re-read before every model call, so a narrowed or revoked grant applies to
+    the very next call. Config may lower the limit, never raise it.
     """
     try:
-        granted: float | None = load_grant(repo).budget_usd
+        granted = load_grant(repo).budget_usd
     except GrantError:
-        granted = None  # the next cycle's grant check refuses to run
+        return None, "no current grant"  # spending is authority: no grant, no spend
     configured = config.budget_usd if config.budget_usd > 0 else None
-    if granted is None:
-        return configured, "config"
     if configured is not None and configured < granted:
         return configured, "config"
     return granted, f"grant budget ${granted:.2f}"
@@ -488,7 +495,6 @@ def run_loop(repo: str) -> None:
     nothing_found_streak = 0
     failure_streak = 0
     successful_cycles = 0
-    total_cost_usd = 0.0
 
     # Review-branch batching: proposals commit to a per-run branch so the tree
     # returns to clean and the next cycle can start. The operator reviews the
@@ -538,114 +544,112 @@ def run_loop(repo: str) -> None:
                 err=True,
             )
 
-    for cycle in range(1, config.max_iterations + 1):
-        click.echo(f"\nCycle {cycle}/{config.max_iterations}")
-        result = pipeline_run(repo_path, config)
+    with spend_guard(lambda: _spend_limit(repo_path, config)[0]) as guard:
+        try:
+            for cycle in range(1, config.max_iterations + 1):
+                click.echo(f"\nCycle {cycle}/{config.max_iterations}")
+                result = pipeline_run(repo_path, config)
 
-        if result.status == "preflight_failed":
-            click.echo(f"PREFLIGHT FAILED: {result.preflight_failure}", err=True)
-            _finish()
-            sys.exit(1)
-        elif result.status == "proposed":
-            assert result.finding is not None
-            nothing_found_streak = 0
-            failure_streak = 0
-            successful_cycles += 1
-            if review_branch is not None:
-                if _commit_proposal(repo_path, result.finding, cycle):
-                    click.echo(
-                        f"  PROPOSED: {result.finding.description}\n"
-                        f"  Committed to {review_branch} (cycle {cycle})."
-                    )
-                else:
-                    click.echo(
-                        f"  PROPOSED: {result.finding.description}\n"
-                        "  WARNING: review-branch commit failed; change left staged.",
-                        err=True,
-                    )
-            else:
-                click.echo(
-                    f"  PROPOSED: {result.finding.description}\n"
-                    f"  Staged for review."
-                )
-            # REORIENT trigger — fires when Nth successful cycle completes
-            if (
-                config.reorient_interval > 0
-                and successful_cycles % config.reorient_interval == 0
-            ):
-                if trail_exists(repo_path):
-                    click.echo(
-                        f"\nREORIENT: {successful_cycles} successful cycles"
-                        " — re-reading trail..."
-                    )
-                    with harness_session(repo_path, config.harness):
-                        content, in_tok, out_tok = reorient_phase(
-                            repo_path, config, trigger="auto"
+                if result.status == "budget_exhausted":
+                    raise BudgetExceeded(result.acm_entry)
+                if result.status == "preflight_failed":
+                    click.echo(f"PREFLIGHT FAILED: {result.preflight_failure}", err=True)
+                    _finish()
+                    sys.exit(1)
+                elif result.status == "proposed":
+                    assert result.finding is not None
+                    nothing_found_streak = 0
+                    failure_streak = 0
+                    successful_cycles += 1
+                    if review_branch is not None:
+                        if _commit_proposal(repo_path, result.finding, cycle):
+                            click.echo(
+                                f"  PROPOSED: {result.finding.description}\n"
+                                f"  Committed to {review_branch} (cycle {cycle})."
+                            )
+                        else:
+                            click.echo(
+                                f"  PROPOSED: {result.finding.description}\n"
+                                "  WARNING: review-branch commit failed; change left staged.",
+                                err=True,
+                            )
+                    else:
+                        click.echo(
+                            f"  PROPOSED: {result.finding.description}\n"
+                            f"  Staged for review."
                         )
-                    write_orientation(repo_path, content)
-                    click.echo(f"REORIENT complete ({in_tok} in / {out_tok} out)")
-        elif result.status == "nothing_found":
-            nothing_found_streak += 1
-            failure_streak = 0
-            click.echo(f"  NOTHING FOUND (streak: {nothing_found_streak})")
-            if nothing_found_streak >= 2:
-                click.echo(
-                    "\nConvergence: 2 consecutive NOTHING FOUND."
-                )
-                # GRADUATE phase — classify the silence and propose next goal
-                if trail_exists(repo_path):
-                    click.echo("GRADUATE: classifying silence — reading goal and trail...")
-                    with harness_session(repo_path, config.harness):
-                        proposal, g_in_tok, g_out_tok = graduate_phase(
-                            repo_path, config, trigger=f"nothing_found_streak_{nothing_found_streak}"
+                    # REORIENT trigger — fires when Nth successful cycle completes
+                    if (
+                        config.reorient_interval > 0
+                        and successful_cycles % config.reorient_interval == 0
+                    ):
+                        if trail_exists(repo_path):
+                            click.echo(
+                                f"\nREORIENT: {successful_cycles} successful cycles"
+                                " — re-reading trail..."
+                            )
+                            with harness_session(repo_path, config.harness):
+                                content, in_tok, out_tok = reorient_phase(
+                                    repo_path, config, trigger="auto"
+                                )
+                            write_orientation(repo_path, content)
+                            click.echo(f"REORIENT complete ({in_tok} in / {out_tok} out)")
+                elif result.status == "nothing_found":
+                    nothing_found_streak += 1
+                    failure_streak = 0
+                    click.echo(f"  NOTHING FOUND (streak: {nothing_found_streak})")
+                    if nothing_found_streak >= 2:
+                        click.echo(
+                            "\nConvergence: 2 consecutive NOTHING FOUND."
                         )
-                    proposal_path = write_graduate_proposal(repo_path, proposal)
-                    click.echo(
-                        f"GRADUATE complete ({g_in_tok} in / {g_out_tok} out)\n"
-                        f"  Proposal: {proposal_path}\n"
-                        f"  Review the proposal and decide: update goal, change scope, or continue."
-                    )
-                else:
-                    click.echo("Loop complete.")
-                _finish()
-                return
-        elif result.status in ("verify_failed", "implement_failed"):
-            nothing_found_streak = 0
-            failure_streak += 1
-            click.echo(f"  {result.status.upper()}: {result.acm_entry} (failure streak: {failure_streak})")
-            if config.escalate_streak > 0 and failure_streak >= config.escalate_streak:
-                if trail_exists(repo_path):
-                    click.echo(
-                        f"\nESCALATE: {failure_streak} consecutive failures"
-                        " — classifying failure pattern..."
-                    )
-                    with harness_session(repo_path, config.harness):
-                        report, e_in_tok, e_out_tok = escalate_phase(
-                            repo_path, config,
-                            trigger=f"failure_streak_{failure_streak}",
-                            current_error=result.acm_entry,
-                        )
-                    report_path = write_escalate_report(repo_path, report)
-                    click.echo(
-                        f"ESCALATE complete ({e_in_tok} in / {e_out_tok} out)\n"
-                        f"  Report: {report_path}\n"
-                        f"  Review the report and decide: fix tooling, adjust config, or update goal."
-                    )
-                else:
-                    click.echo("Escalation limit reached. Check errors above.")
-                _finish()
-                return
-
-        total_cost_usd += result.cycle_cost_usd
-        limit, source = _spend_limit(repo_path, config)
-        if limit is not None and total_cost_usd >= limit:
-            click.echo(
-                f"\nBudget limit reached: ${total_cost_usd:.4f} spent"
-                f" >= ${limit:.2f} limit ({source}). Stopping."
-            )
+                        # GRADUATE phase — classify the silence and propose next goal
+                        if trail_exists(repo_path):
+                            click.echo("GRADUATE: classifying silence — reading goal and trail...")
+                            with harness_session(repo_path, config.harness):
+                                proposal, g_in_tok, g_out_tok = graduate_phase(
+                                    repo_path, config, trigger=f"nothing_found_streak_{nothing_found_streak}"
+                                )
+                            proposal_path = write_graduate_proposal(repo_path, proposal)
+                            click.echo(
+                                f"GRADUATE complete ({g_in_tok} in / {g_out_tok} out)\n"
+                                f"  Proposal: {proposal_path}\n"
+                                f"  Review the proposal and decide: update goal, change scope, or continue."
+                            )
+                        else:
+                            click.echo("Loop complete.")
+                        _finish()
+                        return
+                elif result.status in ("verify_failed", "implement_failed"):
+                    nothing_found_streak = 0
+                    failure_streak += 1
+                    click.echo(f"  {result.status.upper()}: {result.acm_entry} (failure streak: {failure_streak})")
+                    if config.escalate_streak > 0 and failure_streak >= config.escalate_streak:
+                        if trail_exists(repo_path):
+                            click.echo(
+                                f"\nESCALATE: {failure_streak} consecutive failures"
+                                " — classifying failure pattern..."
+                            )
+                            with harness_session(repo_path, config.harness):
+                                report, e_in_tok, e_out_tok = escalate_phase(
+                                    repo_path, config,
+                                    trigger=f"failure_streak_{failure_streak}",
+                                    current_error=result.acm_entry,
+                                )
+                            report_path = write_escalate_report(repo_path, report)
+                            click.echo(
+                                f"ESCALATE complete ({e_in_tok} in / {e_out_tok} out)\n"
+                                f"  Report: {report_path}\n"
+                                f"  Review the report and decide: fix tooling, adjust config, or update goal."
+                            )
+                        else:
+                            click.echo("Escalation limit reached. Check errors above.")
+                        _finish()
+                        return
+        except BudgetExceeded as exc:
+            click.echo(f"\nBudget limit reached: {exc}. Stopping. Total cost: ${guard.spent:.4f}.")
             _finish()
             return
 
     click.echo(f"\nMax iterations ({config.max_iterations}) reached."
-               f" Total cost: ${total_cost_usd:.4f}.")
+               f" Total cost: ${guard.spent:.4f}.")
     _finish()
