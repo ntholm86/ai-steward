@@ -13,6 +13,10 @@
   cost could pass it; actual usage is charged after. A refusal after a change
   was written rolls the change back. Config may lower the limit, never raise
   it, and without a current grant no model call is made.
+- Authority is time-bounded: the grant requires `expires` (a time with a time
+  zone). It is checked on every read of the grant, including before each model
+  call and at the write boundary, against a clock that never runs backwards
+  within the process.
 
 ## v0.1.0 - 2026-11-28
 

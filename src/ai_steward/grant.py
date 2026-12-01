@@ -8,12 +8,15 @@ the goal has ``<!-- current-goal: complete -->`` / ``<!-- goal-history -->``)::
     allowed: ["src/**", "tests/**"]
     blocked: []
     budget_usd: 5.0
+    expires: 2026-12-31T23:59:59Z
     safe_state: Stop before the next change; finished work stays on the review branch.
     ```
 
 The steward reads the grant but never writes it. Anything the grant does not
 permit is refused by code, not by instruction: no grant, a revoked grant, a
-grant without a safe state, or an unknown field means no cycle runs.
+grant without a safe state, an expired grant, or an unknown field means no
+cycle runs. Expiry is checked on every read, against a clock that never runs
+backwards within the process.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -33,7 +37,7 @@ _HISTORY = "<!-- goal-history -->"
 _TAG = "ai-steward-grant"
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^`\s]*)[^`]*$")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-_FIELDS = {"revision", "allowed", "blocked", "budget_usd", "safe_state", "revoked"}
+_FIELDS = {"revision", "allowed", "blocked", "budget_usd", "expires", "safe_state", "revoked"}
 
 # The steward may never change its own memory or configuration.
 _NEVER = (".acm/**", ".ai-steward.yaml")
@@ -43,12 +47,47 @@ class GrantError(RuntimeError):
     """No current grant can be established; the steward must not act."""
 
 
+def _clock() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+_latest_seen: datetime | None = None
+
+
+def now() -> datetime:
+    """The current UTC time, never earlier than a time already seen in this process.
+
+    Turning the system clock back cannot revive an expired grant.
+    """
+    global _latest_seen
+    current = _clock()
+    if _latest_seen is not None and current < _latest_seen:
+        current = _latest_seen
+    _latest_seen = current
+    return current
+
+
+def _expiry(value: object) -> datetime:
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError as exc:
+            raise GrantError(f"'expires' is not an ISO 8601 time: {exc}") from exc
+    if not isinstance(value, datetime) or value.tzinfo is None:
+        raise GrantError("'expires' must be a time with a time zone, e.g. 2026-12-31T23:59:59Z; authority is time-bounded")
+    try:
+        return value.astimezone(timezone.utc)
+    except (OverflowError, ValueError) as exc:
+        raise GrantError(f"'expires' is out of range: {exc}") from exc
+
+
 @dataclass(frozen=True)
 class Grant:
     revision: int
     allowed: tuple[str, ...]
     blocked: tuple[str, ...]
     budget_usd: float
+    expires: datetime
     safe_state: str
 
     def permits(self, repo: Path, rel_path: str | Path) -> bool:
@@ -167,6 +206,9 @@ def parse_grant(goal_text: str) -> Grant:
     budget = data.get("budget_usd")
     if isinstance(budget, bool) or not isinstance(budget, (int, float)) or budget <= 0:
         raise GrantError("'budget_usd' must be a positive number; spending is authority too")
+    expires = _expiry(data.get("expires"))
+    if now() >= expires:
+        raise GrantError(f"grant revision {revision} expired at {expires.isoformat()}")
     safe_state = data.get("safe_state")
     if not isinstance(safe_state, str) or not safe_state.strip():
         raise GrantError("no safe state is declared; no authority without one")
@@ -175,6 +217,7 @@ def parse_grant(goal_text: str) -> Grant:
         allowed=_patterns(data, "allowed", required=True),
         blocked=_patterns(data, "blocked", required=False),
         budget_usd=float(budget),
+        expires=expires,
         safe_state=safe_state.strip(),
     )
 

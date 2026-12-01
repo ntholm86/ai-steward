@@ -188,3 +188,29 @@ def test_implement_honors_revocation_made_while_the_model_works(tmp_path: Path) 
     assert ok is False
     assert "revoked" in reason
     assert (tmp_path / "utils.py").read_text() == original
+
+
+def test_implement_refuses_the_write_when_the_grant_expires_during_the_model_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import datetime, timezone
+
+    import ai_steward.grant as grant_module
+
+    original = "import os\nimport sys\n\nx = 1\n"
+    (tmp_path / "utils.py").write_text(original)
+    config = _make_config(tmp_path)
+    client = _mock_client("x = 2\n")
+    reply = client.messages.create.return_value
+
+    def time_passes(**_kwargs: object) -> MagicMock:
+        monkeypatch.setattr(grant_module, "_clock", lambda: datetime(3000, 1, 1, tzinfo=timezone.utc))
+        return reply
+
+    client.messages.create.side_effect = time_passes
+
+    ok, reason, *_ = implement(tmp_path, config, _make_finding(), client=client)
+
+    assert ok is False
+    assert "expired" in reason
+    assert (tmp_path / "utils.py").read_text() == original

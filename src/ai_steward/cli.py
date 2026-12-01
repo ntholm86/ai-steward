@@ -220,6 +220,7 @@ revision: 1
 allowed: ["src/**", "tests/**"]   # what the steward may change
 blocked: []                        # always refused, even if allowed
 budget_usd: 5.0                    # total spend allowed per run, in USD
+expires: 2026-12-31T23:59:59Z      # after this time the grant grants nothing
 safe_state: Stop before the next change; finished work stays on the review branch.
 ```
 """

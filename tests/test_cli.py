@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
 from click.testing import CliRunner
 
 from ai_steward.cli import main
@@ -253,7 +254,7 @@ def test_run_loop_stops_when_a_call_is_refused_for_budget(tmp_path: Path) -> Non
     assert mock_run.call_count == 1
 
 
-def test_spend_limit_is_the_grant_budget_narrowed_by_config(tmp_path: Path) -> None:
+def test_spend_limit_is_the_grant_budget_narrowed_by_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The grant sets the ceiling; config may lower it, never raise it; no grant, no spending."""
     from conftest import write_grant
 
@@ -270,6 +271,13 @@ def test_spend_limit_is_the_grant_budget_narrowed_by_config(tmp_path: Path) -> N
     assert _spend_limit(tmp_path, tight)[0] == 0.01
     write_grant(tmp_path, budget="0.02")  # narrowed mid-run: the next read sees it
     assert _spend_limit(tmp_path, loose)[0] == 0.02
+
+    import ai_steward.grant as grant_module
+    from datetime import datetime, timezone
+
+    # the grant expires mid-run: the next call has no limit
+    monkeypatch.setattr(grant_module, "_clock", lambda: datetime(3000, 1, 1, tzinfo=timezone.utc))
+    assert _spend_limit(tmp_path, loose) == (None, "no current grant")
 
 
 def test_run_loop_batches_proposals_on_review_branch(tmp_path: Path) -> None:
@@ -379,7 +387,7 @@ def test_doctor_passes_when_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     # Operator writes a real goal (removes the template markers)
     (tmp_path / ".acm" / "goal.md").write_text(
         "# Goal\n\nImprove type safety across the codebase.\n\n"
-        "```ai-steward-grant\nrevision: 2\nallowed: [\"**\"]\nbudget_usd: 5\nsafe_state: Stop.\n```\n",
+        "```ai-steward-grant\nrevision: 2\nallowed: [\"**\"]\nbudget_usd: 5\nexpires: 2999-01-01T00:00:00Z\nsafe_state: Stop.\n```\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")

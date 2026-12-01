@@ -88,11 +88,12 @@ revision: 1
 allowed: ["src/**", "tests/**"]   # what the steward may change
 blocked: []                        # always refused, even if allowed
 budget_usd: 5.0                    # total spend allowed per run, in USD
+expires: 2026-12-31T23:59:59Z      # after this time the grant grants nothing
 safe_state: Stop before the next change; finished work stays on the review branch.
 ```
 ````
 
-**The grant is the steward's authority.** You confirm it in the goal; the steward reads it but never writes it. Code checks it before every cycle and again just before any file is written: with no grant, a revoked grant (`revoked: true`), a grant without a safe state or budget, or an unknown field, no cycle runs and nothing changes. Spending is authority too: before every model call, the grant's `budget_usd` is re-read and the call is refused if its worst-case cost could take spending past it (a change already written in that cycle is rolled back). `budget_usd` in `.ai-steward.yaml` may lower the limit, never raise it, and without a current grant no model call is made. The steward can never change `.acm/**` or `.ai-steward.yaml`, whatever the grant says. `ai-steward init` writes an unconfirmed example (fenced as `yaml`); retag it `ai-steward-grant` to confirm it, and `ai-steward doctor` reports whether a grant is current.
+**The grant is the steward's authority.** You confirm it in the goal; the steward reads it but never writes it. Code checks it before every cycle and again just before any file is written: with no grant, a revoked grant (`revoked: true`), a grant without a safe state, budget or expiry, an expired grant, or an unknown field, no cycle runs and nothing changes. Expiry is checked on every read of the grant, including before each model call, against a clock that never runs backwards within the process. Spending is authority too: before every model call, the grant's `budget_usd` is re-read and the call is refused if its worst-case cost could take spending past it (a change already written in that cycle is rolled back). `budget_usd` in `.ai-steward.yaml` may lower the limit, never raise it, and without a current grant no model call is made. The steward can never change `.acm/**` or `.ai-steward.yaml`, whatever the grant says. `ai-steward init` writes an unconfirmed example (fenced as `yaml`); retag it `ai-steward-grant` to confirm it, and `ai-steward doctor` reports whether a grant is current.
 
 **Run:**
 

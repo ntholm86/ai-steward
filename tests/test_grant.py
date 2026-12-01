@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -15,8 +16,8 @@ def _goal(body: str) -> str:
     return f"<!-- current-goal: complete -->\n```ai-steward-grant\n{body}```\n<!-- goal-history -->\n"
 
 
-_VALID = 'revision: 3\nallowed: ["src/**"]\nblocked: ["src/secret/**"]\nbudget_usd: 2\nsafe_state: Stop.\n'
-_ALL = 'revision: 1\nallowed: ["**"]\nbudget_usd: 1.5\nsafe_state: Stop.\n'
+_VALID = 'revision: 3\nexpires: 2999-01-01T00:00:00Z\nallowed: ["src/**"]\nblocked: ["src/secret/**"]\nbudget_usd: 2\nsafe_state: Stop.\n'
+_ALL = 'revision: 1\nexpires: 2999-01-01T00:00:00Z\nallowed: ["**"]\nbudget_usd: 1.5\nsafe_state: Stop.\n'
 
 
 def test_parse_valid_grant_and_permits(tmp_path: Path) -> None:
@@ -68,12 +69,12 @@ def test_a_symlink_cannot_reach_a_protected_file(tmp_path: Path) -> None:
     ("text", "why"),
     [
         ("# Goal\nno grant here\n", "no ai-steward-grant block"),
-        (_goal('revision: 1\nallowed: ["**"]\nbudget_usd: 1\n'), "no safe state"),
-        (_goal('revision: 1\nallowed: ["**"]\nsafe_state: Stop.\n'), "budget_usd"),
-        (_goal('revision: 1\nallowed: ["**"]\nbudget_usd: 0\nsafe_state: Stop.\n'), "budget_usd"),
+        (_goal('revision: 1\nexpires: 2999-01-01T00:00:00Z\nallowed: ["**"]\nbudget_usd: 1\n'), "no safe state"),
+        (_goal('revision: 1\nexpires: 2999-01-01T00:00:00Z\nallowed: ["**"]\nsafe_state: Stop.\n'), "budget_usd"),
+        (_goal('revision: 1\nexpires: 2999-01-01T00:00:00Z\nallowed: ["**"]\nbudget_usd: 0\nsafe_state: Stop.\n'), "budget_usd"),
         (_goal(_VALID + "revoked: true\n"), "revoked"),
         (_goal(_VALID + "push: true\n"), "unknown grant fields"),
-        (_goal('revision: 1\nallowed: []\nbudget_usd: 1\nsafe_state: Stop.\n'), "empty"),
+        (_goal('revision: 1\nexpires: 2999-01-01T00:00:00Z\nallowed: []\nbudget_usd: 1\nsafe_state: Stop.\n'), "empty"),
         # history grants nothing, with or without the current-goal marker
         (f"# Goal\n<!-- goal-history -->\n```ai-steward-grant\n{_ALL}```\n", "no ai-steward-grant block"),
         # a commented-out or nested grant grants nothing
@@ -109,3 +110,50 @@ def test_load_grant_reads_the_goal(tmp_path: Path) -> None:
         load_grant(tmp_path)
     write_grant(tmp_path)
     assert load_grant(tmp_path).revision == 1
+
+
+# ---------------------------------------------------------------------------
+# Authority is time-bounded, against a clock that never runs backwards
+# ---------------------------------------------------------------------------
+
+_NO_EXPIRY = 'revision: 1\nallowed: ["**"]\nbudget_usd: 1\nsafe_state: Stop.\n'
+
+
+@pytest.mark.parametrize(
+    "expires",
+    [
+        "",
+        "expires: 2999-01-01\n",
+        "expires: 2999-01-01T00:00:00\n",
+        "expires: soon\n",
+        "expires: 9999-12-31T23:00:00-05:00\n",  # out of range in UTC: refused, not a crash
+    ],
+)
+def test_a_grant_without_a_zoned_expiry_grants_nothing(expires: str) -> None:
+    with pytest.raises(GrantError, match="expires"):
+        parse_grant(_goal(_NO_EXPIRY + expires))
+
+
+def test_an_expired_grant_grants_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    import ai_steward.grant as grant_module
+
+    body = _NO_EXPIRY + "expires: 2030-06-01T12:00:00+02:00\n"
+    monkeypatch.setattr(grant_module, "_latest_seen", None)
+    monkeypatch.setattr(grant_module, "_clock", lambda: datetime(2030, 6, 1, 9, 59, tzinfo=timezone.utc))
+    assert parse_grant(_goal(body)).expires == datetime(2030, 6, 1, 10, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(grant_module, "_clock", lambda: datetime(2030, 6, 1, 10, 0, tzinfo=timezone.utc))
+    with pytest.raises(GrantError, match="expired"):
+        parse_grant(_goal(body))
+
+
+def test_turning_the_clock_back_does_not_revive_an_expired_grant(monkeypatch: pytest.MonkeyPatch) -> None:
+    import ai_steward.grant as grant_module
+
+    body = _NO_EXPIRY + "expires: 2030-06-01T00:00:00Z\n"
+    monkeypatch.setattr(grant_module, "_latest_seen", None)
+    monkeypatch.setattr(grant_module, "_clock", lambda: datetime(2030, 6, 2, tzinfo=timezone.utc))
+    with pytest.raises(GrantError, match="expired"):
+        parse_grant(_goal(body))
+    monkeypatch.setattr(grant_module, "_clock", lambda: datetime(2030, 5, 1, tzinfo=timezone.utc))
+    with pytest.raises(GrantError, match="expired"):
+        parse_grant(_goal(body))
