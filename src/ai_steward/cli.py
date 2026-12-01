@@ -98,7 +98,12 @@ def run(repo: str) -> None:
             f"  git -C {repo_path} diff --cached"
         )
     elif result.status == "nothing_found":
-        click.echo("NOTHING FOUND — no actionable improvement identified.")
+        click.echo(f"SILENCE (bounded, recorded):\n{result.acm_entry.strip()}")
+    elif result.status == "redesign_proposed":
+        click.echo(f"REDESIGN ARGUED (recorded; you decide):\n{result.acm_entry.strip()}")
+    elif result.status == "examine_rejected":
+        click.echo(f"{result.acm_entry}", err=True)
+        sys.exit(1)
     elif result.status == "preflight_failed":
         click.echo(f"PREFLIGHT FAILED: {result.preflight_failure}", err=True)
         sys.exit(1)
@@ -598,10 +603,10 @@ def run_loop(repo: str) -> None:
                 elif result.status == "nothing_found":
                     nothing_found_streak += 1
                     failure_streak = 0
-                    click.echo(f"  NOTHING FOUND (streak: {nothing_found_streak})")
+                    click.echo(f"  SILENCE, bounded (streak: {nothing_found_streak})")
                     if nothing_found_streak >= 2:
                         click.echo(
-                            "\nConvergence: 2 consecutive NOTHING FOUND."
+                            "\nConvergence: 2 consecutive bounded silences."
                         )
                         # PROPOSE GOAL phase — classify the silence and propose next goal
                         if trail_exists(repo_path):
@@ -620,7 +625,14 @@ def run_loop(repo: str) -> None:
                             click.echo("Loop complete.")
                         _finish()
                         return
-                elif result.status in ("verify_failed", "act_failed"):
+                elif result.status == "redesign_proposed":
+                    click.echo(
+                        "\nREDESIGN ARGUED: EXAMINE says the structure is wrong and patching will not help.\n"
+                        "  Recorded in the trail; the loop stops so you can decide."
+                    )
+                    _finish()
+                    return
+                elif result.status in ("verify_failed", "act_failed", "examine_rejected"):
                     nothing_found_streak = 0
                     failure_streak += 1
                     click.echo(f"  {result.status.upper()}: {result.acm_entry} (failure streak: {failure_streak})")

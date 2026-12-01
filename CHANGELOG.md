@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **EXAMINE says what it found, and silence must be earned.** EXAMINE now
+  returns exactly one outcome: a finding; a bounded silence (the bar used, the
+  surfaces read and what was not tested), which is recorded in the trail and
+  counts toward convergence; a redesign argument, which is recorded and stops
+  the loop for the operator without acting; or a rejection (unusable output, a
+  gate refusal, or "nothing" without bounds). Rejections no longer count as
+  silence: they join the failure streak, so repeats escalate instead of
+  falsely converging. The examine prompt gains "Challenge the first read".
+
 - **LEARN keeps the Learn contract.** It no longer replaces `learning.md`: it
   appends one dated addendum whose heading (date, trigger, and the last trail
   entry read) is written by code. Earlier learning, whether written by people,

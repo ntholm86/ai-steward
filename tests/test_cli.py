@@ -110,7 +110,7 @@ def test_run_loop_converges_on_nothing_found(tmp_path: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert "Convergence" in result.output
-    assert "NOTHING FOUND" in result.output
+    assert "bounded silences" in result.output
 
 
 def test_run_loop_respects_max_iterations(tmp_path: Path) -> None:
@@ -251,6 +251,30 @@ def test_run_loop_stops_when_a_call_is_refused_for_budget(tmp_path: Path) -> Non
 
     assert result.exit_code == 0, result.output
     assert "Budget limit reached" in result.output
+    assert mock_run.call_count == 1
+
+
+def test_rejected_examinations_escalate_instead_of_converging(tmp_path: Path) -> None:
+    """Unusable EXAMINE output is a failure, never convergence."""
+    (tmp_path / ".ai-steward.yaml").write_text(_MINIMAL_CONFIG, encoding="utf-8")
+    rejected = LoopResult(status="examine_rejected", finding=None, diff=None, acm_entry="EXAMINE REJECTED: unreadable")
+    runner = CliRunner()
+    with patch("ai_steward.cli.pipeline_run", return_value=rejected):
+        result = runner.invoke(main, ["run-loop", str(tmp_path)])
+
+    assert "Convergence" not in result.output
+    assert "failure streak: 3" in result.output
+
+
+def test_redesign_argument_stops_the_loop(tmp_path: Path) -> None:
+    (tmp_path / ".ai-steward.yaml").write_text(_MINIMAL_CONFIG, encoding="utf-8")
+    redesign = LoopResult(status="redesign_proposed", finding=None, diff=None, acm_entry="redesign argued")
+    runner = CliRunner()
+    with patch("ai_steward.cli.pipeline_run", return_value=redesign) as mock_run:
+        result = runner.invoke(main, ["run-loop", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "REDESIGN ARGUED" in result.output
     assert mock_run.call_count == 1
 
 

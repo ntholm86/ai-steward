@@ -19,10 +19,10 @@ from ai_steward.config import AiStewardConfig
 from ai_steward.grant import GrantError, load_grant
 from ai_steward.harness import BudgetExceeded, harness_session, is_reachable
 from ai_steward.memory import resolve_scope
-from ai_steward.pipeline._types import Finding, LoopResult
+from ai_steward.pipeline._types import Finding, LoopResult, Rejected, Silence
 from ai_steward.pipeline._utils import run_verify_command
 from ai_steward.pipeline.act import act
-from ai_steward.pipeline.record import record
+from ai_steward.pipeline.record import record, record_examination
 from ai_steward.pipeline.reflect import reflect
 from ai_steward.pipeline.examine import examine
 from ai_steward.pipeline.verify import verify
@@ -325,14 +325,25 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
     written: Path | None = None
     try:
         with harness_session(repo, config.harness) as harness_ctx:
-            finding = examine(repo, config)
-            if finding is None:
+            outcome = examine(repo, config)
+            if isinstance(outcome, Rejected):
                 return LoopResult(
-                    status="nothing_found",
+                    status="examine_rejected",
                     finding=None,
                     diff=None,
-                    acm_entry="EXAMINE: no actionable improvement found",
+                    acm_entry=f"EXAMINE REJECTED: {outcome.reason}",
                 )
+            if not isinstance(outcome, Finding):
+                # A bounded silence or a redesign argument is recorded; the ledger
+                # files are named only after the session closes, so not here.
+                entry = record_examination(repo, outcome, grant.revision)
+                return LoopResult(
+                    status="nothing_found" if isinstance(outcome, Silence) else "redesign_proposed",
+                    finding=None,
+                    diff=None,
+                    acm_entry=entry,
+                )
+            finding = outcome
             finding.grant_revision = grant.revision
 
             ok, reason, original_size, act_in_tok, act_out_tok = act(repo, config, finding)

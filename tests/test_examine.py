@@ -12,6 +12,7 @@ import pytest
 
 from ai_steward.config import AiStewardConfig, ModelAssignment, ScopeConfig
 from ai_steward.pipeline import Finding
+from ai_steward.pipeline._types import Redesign, Rejected, Silence
 from ai_steward.pipeline.examine import (
     _collect_files,
     _load_learning_context,
@@ -101,16 +102,46 @@ def test_examine_extracts_blind_spot_when_present(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_examine_returns_none_when_model_says_nothing(tmp_path: Path) -> None:
+def test_examine_unbounded_nothing_is_rejected_not_silence(tmp_path: Path) -> None:
     (tmp_path / "clean.py").write_text("x = 1\n")
     config = _make_config(tmp_path)
 
     result = examine(tmp_path, config, client=_mock_client({"nothing": True}))
 
-    assert result is None
+    assert isinstance(result, Rejected)
+    assert "named bar" in result.reason
 
 
-def test_examine_returns_none_on_invalid_json(tmp_path: Path) -> None:
+@pytest.mark.parametrize("empty", [None, [], {}, 0, "  "])
+def test_examine_silence_with_empty_bounds_is_rejected(tmp_path: Path, empty: object) -> None:
+    (tmp_path / "clean.py").write_text("x = 1\n")
+    config = _make_config(tmp_path)
+    reply = {"nothing": True, "bar": empty, "surfaces": empty, "not_tested": empty}
+
+    assert isinstance(examine(tmp_path, config, client=_mock_client(reply)), Rejected)
+
+
+def test_examine_bounded_silence_names_its_bar(tmp_path: Path) -> None:
+    (tmp_path / "clean.py").write_text("x = 1\n")
+    config = _make_config(tmp_path)
+    reply = {"nothing": True, "bar": "type safety", "surfaces": "clean.py", "not_tested": "runtime behaviour"}
+
+    result = examine(tmp_path, config, client=_mock_client(reply))
+
+    assert result == Silence(bar="type safety", surfaces="clean.py", not_tested="runtime behaviour")
+
+
+def test_examine_can_argue_for_redesign(tmp_path: Path) -> None:
+    (tmp_path / "f.py").write_text("x = 1\n")
+    config = _make_config(tmp_path)
+    reply = {"redesign": True, "argument": "the module boundary is wrong", "sketch": "split it", "cost": "a day"}
+
+    result = examine(tmp_path, config, client=_mock_client(reply))
+
+    assert result == Redesign(argument="the module boundary is wrong", sketch="split it", cost="a day")
+
+
+def test_examine_is_rejected_on_invalid_json(tmp_path: Path) -> None:
     (tmp_path / "f.py").write_text("x = 1\n")
     config = _make_config(tmp_path)
     block = MagicMock()
@@ -122,7 +153,7 @@ def test_examine_returns_none_on_invalid_json(tmp_path: Path) -> None:
 
     result = examine(tmp_path, config, client=client)
 
-    assert result is None
+    assert isinstance(result, Rejected)  # a refusal, not silence
 
 
 def test_examine_skips_high_risk_finding(tmp_path: Path) -> None:
@@ -137,10 +168,10 @@ def test_examine_skips_high_risk_finding(tmp_path: Path) -> None:
         "risk": "high",
     }))
 
-    assert result is None
+    assert isinstance(result, Rejected)  # a refusal, not silence
 
 
-def test_examine_returns_none_if_file_not_in_repo(tmp_path: Path) -> None:
+def test_examine_is_rejected_if_file_not_in_repo(tmp_path: Path) -> None:
     (tmp_path / "real.py").write_text("x = 1\n")
     config = _make_config(tmp_path)
 
@@ -152,7 +183,7 @@ def test_examine_returns_none_if_file_not_in_repo(tmp_path: Path) -> None:
         "risk": "low",
     }))
 
-    assert result is None
+    assert isinstance(result, Rejected)  # a refusal, not silence
 
 
 def test_examine_rejects_blocked_file_proposal(tmp_path: Path) -> None:
@@ -176,7 +207,7 @@ def test_examine_rejects_blocked_file_proposal(tmp_path: Path) -> None:
         "risk": "low",
     }))
 
-    assert result is None
+    assert isinstance(result, Rejected)  # a refusal, not silence
 
 
 def test_examine_rejects_out_of_allowed_scope_proposal(tmp_path: Path) -> None:
@@ -198,7 +229,7 @@ def test_examine_rejects_out_of_allowed_scope_proposal(tmp_path: Path) -> None:
         "risk": "low",
     }))
 
-    assert result is None
+    assert isinstance(result, Rejected)  # a refusal, not silence
 
 
 def test_examine_accepts_deep_nested_allowed_file(tmp_path: Path) -> None:
@@ -230,14 +261,14 @@ def test_examine_accepts_deep_nested_allowed_file(tmp_path: Path) -> None:
     assert result.file == "src/pkg/sub/module.py"
 
 
-def test_examine_returns_none_if_no_files_in_scope(tmp_path: Path) -> None:
+def test_examine_is_rejected_if_no_files_in_scope(tmp_path: Path) -> None:
     # No .py files — _collect_files returns empty dict, no LLM call made.
     config = _make_config(tmp_path)
     client = MagicMock()
 
     result = examine(tmp_path, config, client=client)
 
-    assert result is None
+    assert isinstance(result, Rejected)  # a refusal, not silence
     client.messages.create.assert_not_called()
 
 
@@ -499,7 +530,7 @@ def test_examine_stops_at_acm_root_marker(tmp_path: Path) -> None:
     assert "Org goal MUST NOT APPEAR." not in user_content
 
 
-def test_examine_returns_none_when_change_already_exists(tmp_path: Path) -> None:
+def test_examine_is_rejected_when_change_already_exists(tmp_path: Path) -> None:
     """already_exists_check quotes text found in the file → false-positive rejected."""
     (tmp_path / "utils.py").write_text("def handle(x):\n    if x is None:\n        return 0\n    return x\n")
     config = _make_config(tmp_path)
@@ -514,7 +545,7 @@ def test_examine_returns_none_when_change_already_exists(tmp_path: Path) -> None
 
     result = examine(tmp_path, config, client=client)
 
-    assert result is None
+    assert isinstance(result, Rejected)  # a refusal, not silence
 
 
 def test_examine_proceeds_when_already_exists_check_is_not_found(tmp_path: Path) -> None:

@@ -22,7 +22,7 @@ from pathlib import Path
 from ai_steward.config import AiStewardConfig
 from ai_steward.memory import write_trail_entry
 from ai_steward.pricing import FALLBACK_PRICING, MODEL_PRICING, cost_per_token
-from ai_steward.pipeline._types import Finding
+from ai_steward.pipeline._types import Finding, Redesign, Silence
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +152,35 @@ def _build_entry(
         f"**Diff:**\n```diff\n{diff}\n```\n\n"
         f"*Staged for operator review. Not committed.*\n"
     )
+
+
+def record_examination(
+    repo: Path,
+    outcome: Silence | Redesign,
+    grant_revision: int | None,
+    harness_session_paths: list[str] | None = None,
+) -> str:
+    """Record a bounded silence or a redesign argument; both are outcomes the trail must show."""
+    today = date.today().isoformat()
+    if isinstance(outcome, Silence):
+        slug = "ai-steward-silence"
+        entry = (
+            f"\n---\n\n## {today} \u2014 ai-steward: silence\n\n"
+            f"**Silence** on {outcome.bar} for {outcome.surfaces}. "
+            f"Bars not tested: {outcome.not_tested}.\n"
+        )
+    else:
+        slug = "ai-steward-redesign"
+        entry = (
+            f"\n---\n\n## {today} \u2014 ai-steward: redesign argued\n\n"
+            "**[!DECISION]** Redesign argued, not acted on: the principal decides.\n\n"
+            f"**Argument:** {outcome.argument}\n\n"
+            f"**Sketch:** {outcome.sketch or 'not given'}\n\n"
+            f"**Cost:** {outcome.cost or 'not given'}\n"
+        )
+    authority = f"grant revision {grant_revision}" if grant_revision is not None else "unresolved"
+    write_trail_entry(repo, entry, slug, authority=authority, evidence=tuple(harness_session_paths or ()))
+    return entry
 
 
 def _trail_slug(finding: Finding) -> str:

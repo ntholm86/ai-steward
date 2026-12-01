@@ -12,6 +12,7 @@ import pytest
 
 from ai_steward.config import AiStewardConfig, HarnessConfig, ModelAssignment
 from ai_steward.pipeline import Finding, LoopResult
+from ai_steward.pipeline._types import Silence
 from ai_steward.pipeline.loop import (
     _is_git_clean,
     _is_git_repo,
@@ -238,9 +239,48 @@ def _pass_preflight(monkeypatch: pytest.MonkeyPatch, baseline: int = 5, *, grant
     monkeypatch.setattr(ai_steward.harness, "harness_session", lambda *_a: contextlib.nullcontext())
 
 
+_SILENCE = Silence(bar="correctness", surfaces="all files", not_tested="performance")
+
+
+def test_bounded_silence_is_recorded_in_the_trail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _pass_preflight(monkeypatch)
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: _SILENCE)
+
+    result = run(tmp_path, _reachable_config(tmp_path))
+
+    assert result.status == "nothing_found"
+    trail = (tmp_path / ".acm" / "audit-trail.md").read_text(encoding="utf-8")
+    assert "**Silence** on correctness for all files. Bars not tested: performance." in trail
+
+
+def test_a_rejected_examination_is_not_silence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from ai_steward.pipeline._types import Rejected
+
+    _pass_preflight(monkeypatch)
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: Rejected("unreadable"))
+
+    result = run(tmp_path, _reachable_config(tmp_path))
+
+    assert result.status == "examine_rejected"
+    assert not (tmp_path / ".acm" / "audit-trail.md").exists()
+
+
+def test_a_redesign_argument_is_recorded_and_not_acted_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from ai_steward.pipeline._types import Redesign
+
+    _pass_preflight(monkeypatch)
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: Redesign("wrong shape", "split", "a day"))
+    monkeypatch.setattr("ai_steward.pipeline.loop.act", lambda *_a, **_k: pytest.fail("a redesign must not act"))
+
+    result = run(tmp_path, _reachable_config(tmp_path))
+
+    assert result.status == "redesign_proposed"
+    assert "Redesign argued, not acted on" in (tmp_path / ".acm" / "audit-trail.md").read_text(encoding="utf-8")
+
+
 def test_run_nothing_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _pass_preflight(monkeypatch)
-    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: None)
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: _SILENCE)
     monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "")
 
     result = run(tmp_path, _reachable_config(tmp_path))
@@ -395,7 +435,7 @@ def test_budget_refusal_after_a_write_rolls_the_change_back(tmp_path: Path, monk
 def test_cycle_cost_zero_for_nothing_found(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """nothing_found result carries zero cost (no finding, EXAMINE tokens untracked)."""
     _pass_preflight(monkeypatch)
-    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: None)
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: _SILENCE)
 
     result = run(tmp_path, _reachable_config(tmp_path))
 

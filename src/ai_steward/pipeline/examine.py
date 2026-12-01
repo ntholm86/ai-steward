@@ -24,7 +24,7 @@ from ai_steward.grant import path_matches
 from ai_steward.harness import anthropic_client
 from ai_steward.memory import acm_dir, resolve_scope
 from ai_steward.pipeline import _prompts
-from ai_steward.pipeline._types import Finding
+from ai_steward.pipeline._types import Finding, Outcome, Redesign, Rejected, Silence
 from ai_steward.pipeline._utils import _truncate_goal
 
 if TYPE_CHECKING:
@@ -88,7 +88,7 @@ def _build_system_prompt(lenses: list[str]) -> str:
         f"- {instruction}" for instruction in extras
     )
     # Inject after Step 2 block, before Step 3
-    marker = "\n\n## Step 3 — [!DECISION]"
+    marker = "\n\n## Step 3 — Challenge the first read"
     return _BASE_SYSTEM_PROMPT.replace(marker, injection + marker, 1)
 
 def _extract_json(text: str) -> dict | None:
@@ -371,11 +371,16 @@ def _collect_files(repo: Path, config: AiStewardConfig) -> dict[str, str]:
     return files
 
 
+def _text(value: object) -> str:
+    """Stripped text, or "" for anything that is not a string (null, lists, numbers)."""
+    return value.strip() if isinstance(value, str) else ""
+
+
 def examine(
     repo: Path,
     config: AiStewardConfig,
     client: anthropic.Anthropic | None = None,
-) -> Finding | None:
+) -> Outcome:
     """Run the EXAMINE phase.
 
     Args:
@@ -385,14 +390,16 @@ def examine(
                 Pass a mock client in tests to avoid real API calls.
 
     Returns:
-        A Finding if one actionable improvement was identified, None otherwise.
+        A Finding (one change), a Silence bounded by the bar it tested, a
+        Redesign argument for the principal, or Rejected with the reason.
+        Only a bounded Silence is silence.
     """
     if client is None:
         client = anthropic_client(config.harness)
 
     files = _collect_files(repo, config)
     if not files:
-        return None
+        return Rejected("no files in scope to examine")
 
     file_list = "\n\n".join(
         f"=== {rel} ===\n{content}" for rel, content in files.items()
@@ -453,29 +460,38 @@ def examine(
 
     data = _extract_json(text)
     if data is None:
-        return None
+        return Rejected("the response held no readable JSON outcome")
 
     if data.get("nothing"):
-        return None
+        bounds = {k: _text(data.get(k)) for k in ("bar", "surfaces", "not_tested")}
+        if not all(bounds.values()):
+            return Rejected("silence without a named bar, surfaces and bars not tested")
+        return Silence(**bounds)
+
+    if data.get("redesign"):
+        argument = _text(data.get("argument"))
+        if not argument:
+            return Rejected("a redesign without an argument")
+        return Redesign(argument, _text(data.get("sketch")), _text(data.get("cost")))
 
     # Validate required fields present
     required = {"file", "description", "proposed_change", "rationale", "risk"}
     if not required.issubset(data.keys()):
-        return None
+        return Rejected(f"the proposal lacks {sorted(required - data.keys())}")
 
     # Validate the file path to reject directory traversal and absolute paths
     file_path = data["file"]
     if ".." in file_path or file_path.startswith("/") or ":" in file_path:
-        return None
+        return Rejected(f"invalid path {file_path!r}")
 
     # V1 gate: skip high-risk findings
     if data["risk"] == "high":
-        return None
+        return Rejected("high-risk proposal")
 
     # Validate the file actually exists
     target = repo / file_path
     if not target.is_file():
-        return None
+        return Rejected(f"{file_path} is not a file in the repository")
 
     # Scope enforcement: reject proposals for files outside the configured scope.
     # The system prompt tells the model to only propose files from the provided file
@@ -488,12 +504,12 @@ def examine(
     rel_target = target.relative_to(repo)
     if any(_path_glob_matches(rel_target, b) for b in config.scope.blocked):
         logger.warning("EXAMINE proposed blocked file %s — rejected by scope", file_path)
-        return None
+        return Rejected(f"{file_path} is blocked by scope")
     if config.scope.allowed and not any(
         _path_glob_matches(rel_target, p) for p in config.scope.allowed
     ):
         logger.warning("EXAMINE proposed out-of-scope file %s — rejected by scope", file_path)
-        return None
+        return Rejected(f"{file_path} is outside the configured scope")
 
     # Guard: reject if the model's own check confirms the change is already implemented.
     # The model is asked to quote the specific line(s) that prove existence; if the
@@ -502,7 +518,7 @@ def examine(
     if already_check.lower() != "not found" and len(already_check) >= 10:
         target_content = target.read_text(encoding="utf-8", errors="ignore")
         if already_check.lower() in target_content.lower():
-            return None
+            return Rejected("the proposed change already exists")
 
     return Finding(
         file=file_path,

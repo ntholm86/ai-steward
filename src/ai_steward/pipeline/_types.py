@@ -33,11 +33,43 @@ class Finding:
     grant_revision: int | None = None  # the principal's grant revision that authorized this cycle
 
 
+
+@dataclass
+class Silence:
+    """EXAMINE found nothing worth changing, bounded by what it tested."""
+
+    bar: str          # the quality bar tested
+    surfaces: str     # what was examined
+    not_tested: str   # the bars this examination did not test
+
+
+@dataclass
+class Redesign:
+    """EXAMINE argues the structure is wrong and patching will not help; the principal decides."""
+
+    argument: str
+    sketch: str
+    cost: str
+
+
+@dataclass
+class Rejected:
+    """EXAMINE produced nothing usable, or a gate refused its proposal. This is not silence."""
+
+    reason: str
+
+
+Outcome = Finding | Silence | Redesign | Rejected
+
+
 @dataclass
 class LoopResult:
     """Outcome of one complete pipeline cycle."""
 
-    status: Literal["proposed", "verify_failed", "nothing_found", "preflight_failed", "act_failed", "budget_exhausted"]
+    status: Literal[
+        "proposed", "verify_failed", "nothing_found", "preflight_failed", "act_failed", "budget_exhausted",
+        "examine_rejected", "redesign_proposed",
+    ]
     finding: Finding | None
     diff: str | None
     acm_entry: str
