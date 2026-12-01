@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ai_steward.config import AiStewardConfig, HarnessConfig, ModelAssignment, ScopeConfig
+from ai_steward.config import AiStewardConfig, AepConfig, ModelAssignment, ScopeConfig
 from ai_steward.pipeline._utils import _load_current_learning, _load_goal, _load_learning
 from ai_steward.pipeline.learn import (
     _extract_learning_content,
@@ -22,7 +22,7 @@ def sample_config(tmp_path: Path) -> AiStewardConfig:
     """Create a minimal config for testing."""
     return AiStewardConfig(
         repo=tmp_path,
-        harness=HarnessConfig(),
+        aep=AepConfig(),
         models=ModelAssignment(
             analyze="test-model",
             propose="test-model",

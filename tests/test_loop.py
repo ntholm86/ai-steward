@@ -1,6 +1,6 @@
 """Tests for pipeline PRE-FLIGHT gates.
 
-All gates are tier-0 (no LLM calls). Tests run without a live harness
+All gates are tier-0 (no LLM calls). Tests run without a live AEP
 proxy by using monkeypatch for is_reachable and run_tests.
 """
 
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_steward.config import AiStewardConfig, HarnessConfig, ModelAssignment
+from ai_steward.config import AiStewardConfig, AepConfig, ModelAssignment
 from ai_steward.pipeline import Finding, LoopResult
 from ai_steward.pipeline._types import Silence
 from ai_steward.pipeline.loop import (
@@ -40,11 +40,11 @@ def _git_init(path: Path) -> None:
 
 
 def _reachable_config(tmp_path: Path) -> AiStewardConfig:
-    """Config with an explicitly unreachable harness — use monkeypatch to override."""
+    """Config with an explicitly unreachable AEP — use monkeypatch to override."""
     return AiStewardConfig(
         repo=tmp_path,
         models=_V1_MODELS,
-        harness=HarnessConfig(endpoint="http://127.0.0.1:19999"),
+        aep=AepConfig(endpoint="http://127.0.0.1:19999"),
     )
 
 
@@ -144,13 +144,13 @@ def test_preflight_fails_dirty_tree(tmp_path: Path) -> None:
     assert count == 0
 
 
-def test_preflight_fails_harness_unreachable(tmp_path: Path) -> None:
+def test_preflight_fails_aep_unreachable(tmp_path: Path) -> None:
     _git_init(tmp_path)
     # Port 19999 is explicitly unreachable — no monkeypatch needed.
     config = _reachable_config(tmp_path)
     passed, reason, count = preflight(tmp_path, config)
     assert not passed
-    assert "harness" in reason.lower()
+    assert "AEP unreachable" in reason
     assert count == 0
 
 
@@ -189,7 +189,7 @@ def test_preflight_dirty_tree_passes_when_allow_dirty(
     config = AiStewardConfig(
         repo=tmp_path,
         models=_V1_MODELS,
-        harness=HarnessConfig(endpoint="http://127.0.0.1:19999"),
+        aep=AepConfig(endpoint="http://127.0.0.1:19999"),
         allow_dirty=True,
     )
     monkeypatch.setattr("ai_steward.pipeline.loop.is_reachable", lambda _: True)
@@ -208,7 +208,7 @@ def test_preflight_dirty_tree_passes_when_allow_dirty(
 
 import contextlib
 
-import ai_steward.harness
+import ai_steward.aep
 from datetime import datetime, timezone
 
 from ai_steward.grant import Grant
@@ -236,7 +236,7 @@ def _pass_preflight(monkeypatch: pytest.MonkeyPatch, baseline: int = 5, *, grant
     monkeypatch.setattr("ai_steward.pipeline.loop._is_git_clean", lambda _r: True)
     monkeypatch.setattr("ai_steward.pipeline.loop.run_verify_command", lambda cmd, repo: (True, baseline))
     monkeypatch.setattr("ai_steward.pipeline.loop.is_reachable", lambda _c: True)
-    monkeypatch.setattr(ai_steward.harness, "harness_session", lambda *_a: contextlib.nullcontext())
+    monkeypatch.setattr(ai_steward.aep, "aep_session", lambda *_a: contextlib.nullcontext())
 
 
 _SILENCE = Silence(bar="correctness", surfaces="all files", not_tested="performance")
@@ -437,7 +437,7 @@ def test_revoked_grant_stops_the_next_cycle(tmp_path: Path, monkeypatch: pytest.
 
 def test_budget_refusal_after_a_write_rolls_the_change_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A call refused for budget after ACT wrote leaves no half-finished change on disk."""
-    from ai_steward.harness import BudgetExceeded
+    from ai_steward.aep import BudgetExceeded
 
     _git_repo_with_commit(tmp_path)
     (tmp_path / "f.py").write_text("x = 1\n")

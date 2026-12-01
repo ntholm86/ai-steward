@@ -1,6 +1,6 @@
 ﻿"""ACT phase — applies a Finding to the target repository.
 
-One Anthropic LLM call (tier 1) via the harness proxy.
+One Anthropic LLM call (tier 1) via AEP.
 The model receives the current file contents and the Finding, and returns
 the replacement file contents verbatim.
 
@@ -21,7 +21,7 @@ from anthropic import AnthropicError
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.grant import GrantError, load_grant
-from ai_steward.harness import anthropic_client
+from ai_steward.aep import anthropic_client
 from ai_steward.pipeline import _prompts
 from ai_steward.pipeline._types import Finding
 
@@ -45,7 +45,7 @@ def act(
         repo: Repository root.
         config: Pipeline configuration.
         finding: The change to apply (produced by EXAMINE).
-        client: Anthropic client. If None, creates one pointing at the harness.
+        client: Anthropic client. If None, creates one pointing at AEP.
                 Pass a mock client in tests to avoid real API calls.
 
     Returns:
@@ -70,7 +70,7 @@ def act(
         return False, f"file is not UTF-8: {finding.file}", 0, 0, 0
 
     if client is None:
-        client = anthropic_client(config.harness)
+        client = anthropic_client(config.aep)
 
     user_message = (
         f"File: {finding.file}\n\n"

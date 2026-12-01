@@ -58,7 +58,7 @@ traffic that bypasses the proxy or client-side work outside its declared boundar
 
 ## Quickstart
 
-**Prerequisites:** Python 3.12+, [agent-evidence-proxy](https://github.com/ntholm86/agent-evidence-proxy) running on `localhost:8474`, `ANTHROPIC_API_KEY` set. Start the proxy with `HARNESS_ROOT` set to the memory scope's `evidence/` folder (`.acm/evidence` for a legacy repo); the proxy alone decides where evidence is written, ai-steward only sends a session id.
+**Prerequisites:** Python 3.12+, [agent-evidence-proxy](https://github.com/ntholm86/agent-evidence-proxy) running on `localhost:8474`, `ANTHROPIC_API_KEY` set. Start the proxy with `AEP_ROOT` set to the memory scope's `evidence/` folder (`.acm/evidence` for a legacy repo); the proxy alone decides where evidence is written, ai-steward only sends a session id.
 
 ```bash
 pip install -e ".[dev]"
@@ -109,7 +109,7 @@ The loop proposes one change, applies it, verifies tests pass, and stages the di
 
 - Self-targeting proven: ai-steward runs against its own repository; convergence confirmed by consecutive NOTHING FOUND cycles
 - Meta-cognitive layer implemented and auto-triggered: LEARN, PROPOSE GOAL, ESCALATE
-- Observable Autonomy structural: harness sessions co-located with the trail in the repository's memory (`.acm/` or its bound scope)
+- Observable Autonomy structural: AEP ledgers co-located with the trail in the repository's memory (`.acm/` or its bound scope)
 - Operator's Intent structural: EXAMINE reads the memory's `goal.md` before every proposal
 - 218 tests in the v0.1.0 release candidate, mypy-clean, CI on GitHub Actions
 - Cost baseline: ~$0.15–0.20/cycle (EXAMINE + ACT + REFLECT, claude-sonnet-4-5)

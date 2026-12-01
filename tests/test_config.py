@@ -4,7 +4,7 @@ import pytest
 from pathlib import Path
 from pydantic import ValidationError
 
-from ai_steward.config import AiStewardConfig, ModelAssignment, HarnessConfig, ScopeConfig
+from ai_steward.config import AiStewardConfig, ModelAssignment, AepConfig, ScopeConfig
 
 
 MINIMAL_MODELS = ModelAssignment(
@@ -26,8 +26,8 @@ def test_repo_must_exist() -> None:
         AiStewardConfig(repo=Path("/nonexistent/path"), models=MINIMAL_MODELS)
 
 
-def test_harness_endpoint_strips_trailing_slash() -> None:
-    h = HarnessConfig(endpoint="http://localhost:8474/")
+def test_aep_endpoint_strips_trailing_slash() -> None:
+    h = AepConfig(endpoint="http://localhost:8474/")
     assert h.endpoint == "http://localhost:8474"
 
 
@@ -83,6 +83,7 @@ def test_lenses_known_custom_no_warning(tmp_path: Path) -> None:
     ("data", "message"),
     [
         ({"reorient_interval": 0}, "reorient_interval was renamed to learn_interval"),
+        ({"harness": {}}, "harness was renamed to aep"),
         ({"models": {"analyze": "x", "propose": "x", "implement": "x", "verify": "x", "judge": "x"}},
          "models.implement was renamed to models.act"),
         ({"scope": {"allowd": ["src/**"]}}, "allowd"),

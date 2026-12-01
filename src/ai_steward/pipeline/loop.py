@@ -17,7 +17,7 @@ from pathlib import Path
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.grant import GrantError, load_grant
-from ai_steward.harness import BudgetExceeded, harness_session, is_reachable
+from ai_steward.aep import BudgetExceeded, aep_session, is_reachable
 from ai_steward.memory import resolve_scope
 from ai_steward.pipeline._types import Finding, LoopResult, Rejected, Silence
 from ai_steward.pipeline._utils import run_verify_command
@@ -176,12 +176,12 @@ def _commit_proposal(repo: Path, finding: "Finding", cycle: int) -> bool:
     if scope.bound:
         evidence = (
             f"Evidence: {scope.dir} in the shared memory repository "
-            "(uncommitted there; records/ entry + evidence/, hash-chained harness capture)."
+            "(uncommitted there; records/ entry + evidence/, hash-chained AEP capture)."
         )
     else:
         evidence = (
             "Evidence: .acm/audit-trail.md (this commit) + .acm/evidence/ "
-            "(hash-chained harness capture)."
+            "(hash-chained AEP capture)."
         )
     message = (
         f"ai-steward cycle {cycle}: {finding.description}\n\n"
@@ -299,8 +299,8 @@ def preflight(repo: Path, config: AiStewardConfig) -> tuple[bool, str, int]:
     if not _is_git_clean(repo) and not config.allow_dirty:
         return False, "working tree has uncommitted changes", 0
 
-    if not is_reachable(config.harness):
-        return False, f"harness proxy unreachable at {config.harness.endpoint}", 0
+    if not is_reachable(config.aep):
+        return False, f"AEP unreachable at {config.aep.endpoint}", 0
 
     passed, count = run_verify_command(config.verify_command, repo)
     if not passed:
@@ -349,7 +349,7 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
     written: Path | None = None
     finding: Finding | None = None
     try:
-        with harness_session(repo, config.harness) as harness_ctx:
+        with aep_session(repo, config.aep) as aep_ctx:
             outcome = examine(repo, config)
             if isinstance(outcome, Rejected):
                 return LoopResult(
@@ -399,7 +399,7 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
                     cycle_cost_usd=_estimate_cycle_cost(finding, config),
                 )
 
-            # REFLECT is an LLM call — inside the harness context so its session
+            # REFLECT is an LLM call — inside the AEP session so its session
             # is captured alongside EXAMINE and ACT.
             reflection, refl_in_tok, refl_out_tok = reflect(repo, config, finding, diff)
             finding.reflection = reflection
@@ -417,20 +417,20 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
             acm_entry=f"BUDGET: {exc}",
         )
 
-    # session_paths populated in harness_session’s finally block — contains
+    # session_paths populated in aep_session’s finally block — contains
     # all .jsonl files created during this run (EXAMINE + ACT + REFLECT).
-    # harness_ctx is None when the session is mocked (tests) — handled gracefully.
-    harness_session_paths = (
-        harness_ctx.get("session_paths", []) if isinstance(harness_ctx, dict) else []
+    # aep_ctx is None when the session is mocked (tests) — handled gracefully.
+    aep_session_paths = (
+        aep_ctx.get("session_paths", []) if isinstance(aep_ctx, dict) else []
     )
 
-    acm_entry = record(repo, config, finding, diff, harness_session_paths=harness_session_paths)
+    acm_entry = record(repo, config, finding, diff, aep_session_paths=aep_session_paths)
 
     return LoopResult(
         status="proposed",
         finding=finding,
         diff=diff,
         acm_entry=acm_entry,
-        harness_session_paths=harness_session_paths,
+        aep_session_paths=aep_session_paths,
         cycle_cost_usd=_estimate_cycle_cost(finding, config),
     )

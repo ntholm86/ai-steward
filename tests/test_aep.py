@@ -1,6 +1,6 @@
 ﻿"""Tests for agent-evidence-proxy integration.
 
-All tests run without a live harness proxy — testing the integration
+All tests run without a live AEP — testing the integration
 contract, not the proxy itself.
 """
 
@@ -11,12 +11,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ai_steward.config import HarnessConfig
-from ai_steward.harness import (
+from ai_steward.config import AepConfig
+from ai_steward.aep import (
     BudgetExceeded,
     anthropic_base_url,
     anthropic_client,
-    harness_session,
+    aep_session,
     is_reachable,
     spend_guard,
 )
@@ -24,74 +24,74 @@ from ai_steward.harness import (
 
 def test_is_reachable_returns_false_when_nothing_listening() -> None:
     # Port 19999 is almost certainly unused; connection must fail cleanly.
-    config = HarnessConfig(endpoint="http://127.0.0.1:19999")
+    config = AepConfig(endpoint="http://127.0.0.1:19999")
     assert is_reachable(config) is False
 
 
 def test_anthropic_base_url_returns_endpoint() -> None:
-    config = HarnessConfig(endpoint="http://localhost:8474")
+    config = AepConfig(endpoint="http://localhost:8474")
     assert anthropic_base_url(config) == "http://localhost:8474"
 
 
 def test_anthropic_base_url_strips_trailing_slash() -> None:
-    # HarnessConfig validator strips the slash; base_url must be clean.
-    config = HarnessConfig(endpoint="http://localhost:8474/")
+    # AepConfig validator strips the slash; base_url must be clean.
+    config = AepConfig(endpoint="http://localhost:8474/")
     assert anthropic_base_url(config) == "http://localhost:8474"
 
 
-def test_anthropic_client_raises_outside_harness_session() -> None:
-    """anthropic_client() MUST raise if called outside a harness_session() context.
+def test_anthropic_client_raises_outside_aep_session() -> None:
+    """anthropic_client() MUST raise if called outside a aep_session() context.
 
     This is the explicit boundary enforcement: all LLM API calls must be
-    harness-captured, no exceptions. The guard fires before any network
+    AEP-captured, no exceptions. The guard fires before any network
     activity — the error is immediate, not after a failed API call.
     """
-    os.environ.pop("HARNESS_SESSION_ID", None)
-    config = HarnessConfig()
-    with pytest.raises(RuntimeError, match="outside a harness_session"):
+    os.environ.pop("AI_STEWARD_SESSION_ID", None)
+    config = AepConfig()
+    with pytest.raises(RuntimeError, match="outside a aep_session"):
         anthropic_client(config)
 
 
-def test_anthropic_client_does_not_raise_inside_harness_session(tmp_path: Path) -> None:
-    """anthropic_client() must not raise when HARNESS_SESSION_ID is set."""
-    config = HarnessConfig()
-    with spend_guard(lambda: 1.0), harness_session(tmp_path, config):
+def test_anthropic_client_does_not_raise_inside_aep_session(tmp_path: Path) -> None:
+    """anthropic_client() must not raise when AI_STEWARD_SESSION_ID is set."""
+    config = AepConfig()
+    with spend_guard(lambda: 1.0), aep_session(tmp_path, config):
         # We only assert no RuntimeError is raised — not that a live client works.
         try:
             anthropic_client(config)
         except RuntimeError as exc:
-            raise AssertionError(f"anthropic_client raised inside harness_session: {exc}") from exc
+            raise AssertionError(f"anthropic_client raised inside aep_session: {exc}") from exc
         except Exception:
             pass  # ImportError, network error, etc — not a boundary violation
 
 
-def test_harness_session_sets_harness_session_id(tmp_path: Path) -> None:
-    config = HarnessConfig()
-    os.environ.pop("HARNESS_SESSION_ID", None)
-    with harness_session(tmp_path, config) as result:
-        sid = os.environ.get("HARNESS_SESSION_ID")
-        assert sid is not None, "HARNESS_SESSION_ID must be set during context"
+def test_aep_session_sets_aep_session_id(tmp_path: Path) -> None:
+    config = AepConfig()
+    os.environ.pop("AI_STEWARD_SESSION_ID", None)
+    with aep_session(tmp_path, config) as result:
+        sid = os.environ.get("AI_STEWARD_SESSION_ID")
+        assert sid is not None, "AI_STEWARD_SESSION_ID must be set during context"
         assert len(sid) == 26, "run_id must be a 26-char ULID"
         assert sid == result["run_id"], "env var and result run_id must match"
-    assert "HARNESS_SESSION_ID" not in os.environ
+    assert "AI_STEWARD_SESSION_ID" not in os.environ
 
 
-def test_harness_session_restores_session_id_on_exit(tmp_path: Path) -> None:
-    config = HarnessConfig()
-    os.environ["HARNESS_SESSION_ID"] = "PREVIOUSSESSIONIDFORTEST00"
-    with harness_session(tmp_path, config):
-        assert os.environ["HARNESS_SESSION_ID"] != "PREVIOUSSESSIONIDFORTEST00"
-    assert os.environ["HARNESS_SESSION_ID"] == "PREVIOUSSESSIONIDFORTEST00"
-    del os.environ["HARNESS_SESSION_ID"]
+def test_aep_session_restores_session_id_on_exit(tmp_path: Path) -> None:
+    config = AepConfig()
+    os.environ["AI_STEWARD_SESSION_ID"] = "PREVIOUSSESSIONIDFORTEST00"
+    with aep_session(tmp_path, config):
+        assert os.environ["AI_STEWARD_SESSION_ID"] != "PREVIOUSSESSIONIDFORTEST00"
+    assert os.environ["AI_STEWARD_SESSION_ID"] == "PREVIOUSSESSIONIDFORTEST00"
+    del os.environ["AI_STEWARD_SESSION_ID"]
 
 
-def test_harness_session_restores_on_exception(tmp_path: Path) -> None:
-    config = HarnessConfig()
-    os.environ.pop("HARNESS_SESSION_ID", None)
+def test_aep_session_restores_on_exception(tmp_path: Path) -> None:
+    config = AepConfig()
+    os.environ.pop("AI_STEWARD_SESSION_ID", None)
     with pytest.raises(RuntimeError):
-        with harness_session(tmp_path, config):
+        with aep_session(tmp_path, config):
             raise RuntimeError("pipeline failed")
-    assert "HARNESS_SESSION_ID" not in os.environ
+    assert "AI_STEWARD_SESSION_ID" not in os.environ
 
 
 # ---------------------------------------------------------------------------
@@ -99,23 +99,23 @@ def test_harness_session_restores_on_exception(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_harness_session_discovers_new_session(tmp_path: Path) -> None:
+def test_aep_session_discovers_new_session(tmp_path: Path) -> None:
     """All .jsonl files created during the context are returned in session_paths."""
-    config = HarnessConfig()
+    config = AepConfig()
     session_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
-    with harness_session(tmp_path, config) as result:
+    with aep_session(tmp_path, config) as result:
         evidence_dir = tmp_path / ".acm" / "evidence"
         evidence_dir.mkdir(parents=True)
         (evidence_dir / f"{session_id}.jsonl").write_bytes(b'{"v":1}\n')
     assert result["session_paths"] == [f".acm/evidence/{session_id}.jsonl"]
 
 
-def test_harness_session_captures_all_when_multiple_created(tmp_path: Path) -> None:
+def test_aep_session_captures_all_when_multiple_created(tmp_path: Path) -> None:
     """All new session files are captured in chronological (ULID sort) order."""
-    config = HarnessConfig()
+    config = AepConfig()
     earlier = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
     later   = "01BX5ZZKBKACTAV9WEVGEMMVS0"
-    with harness_session(tmp_path, config) as result:
+    with aep_session(tmp_path, config) as result:
         evidence = tmp_path / ".acm" / "evidence"
         evidence.mkdir(parents=True)
         (evidence / f"{earlier}.jsonl").write_bytes(b'{"v":1}\n')
@@ -126,51 +126,51 @@ def test_harness_session_captures_all_when_multiple_created(tmp_path: Path) -> N
     ]
 
 
-def test_harness_session_returns_empty_list_when_no_session_created(tmp_path: Path) -> None:
+def test_aep_session_returns_empty_list_when_no_session_created(tmp_path: Path) -> None:
     """session_paths is an empty list when no new .jsonl files appear."""
-    config = HarnessConfig()
-    with harness_session(tmp_path, config) as result:
-        pass  # harness not running — no session directory created
+    config = AepConfig()
+    with aep_session(tmp_path, config) as result:
+        pass  # AEP not running — no session directory created
     assert result["session_paths"] == []
 
 
 # ---------------------------------------------------------------------------
-# X-Harness-Session grouping — one iteration = one file
+# x-aep-session grouping — one iteration = one file
 #
-# The proxy routes all calls that share an X-Harness-Session header value to
+# The proxy routes all calls that share an x-aep-session header value to
 # the same <evidence>/<sid>.jsonl file.  ai-steward's side of the contract: every
-# anthropic_client() call within one harness_session() context must send the
-# context's run_id as X-Harness-Session.  The capture location itself is the
+# anthropic_client() call within one aep_session() context must send the
+# context's run_id as x-aep-session.  The capture location itself is the
 # proxy's configuration; the client sends no root or upstream header.
 # ---------------------------------------------------------------------------
 
 
-def test_anthropic_client_sends_run_id_as_x_harness_session(tmp_path: Path) -> None:
-    """anthropic_client() must send X-Harness-Session equal to the context run_id."""
-    config = HarnessConfig()
+def test_anthropic_client_sends_run_id_as_x_aep_session(tmp_path: Path) -> None:
+    """anthropic_client() must send x-aep-session equal to the context run_id."""
+    config = AepConfig()
     with patch("anthropic.Anthropic") as mock_cls:
         mock_cls.return_value = MagicMock()
-        with spend_guard(lambda: 1.0), harness_session(tmp_path, config) as ctx:
+        with spend_guard(lambda: 1.0), aep_session(tmp_path, config) as ctx:
             run_id = ctx["run_id"]
             anthropic_client(config)
 
     http_client = mock_cls.call_args.kwargs["http_client"]
-    assert http_client.headers.get("x-harness-session") == run_id
-    assert http_client.headers.get("x-harness-root") is None
-    assert http_client.headers.get("x-harness-upstream") is None
+    assert http_client.headers.get("x-aep-session") == run_id
+    assert http_client.headers.get("x-aep-root") is None
+    assert http_client.headers.get("x-aep-upstream") is None
 
 
-def test_all_lm_calls_in_one_iteration_share_x_harness_session(tmp_path: Path) -> None:
-    """All anthropic_client() calls within one harness_session() send the same
-    X-Harness-Session — the client precondition for one iteration = one file.
+def test_all_lm_calls_in_one_iteration_share_x_aep_session(tmp_path: Path) -> None:
+    """All anthropic_client() calls within one aep_session() send the same
+    x-aep-session — the client precondition for one iteration = one file.
 
     EXAMINE, ACT, and REFLECT each call anthropic_client().  They must all
     send the same grouping token so the proxy can route them into one file.
     """
-    config = HarnessConfig()
+    config = AepConfig()
     with patch("anthropic.Anthropic") as mock_cls:
         mock_cls.return_value = MagicMock()
-        with spend_guard(lambda: 1.0), harness_session(tmp_path, config) as ctx:
+        with spend_guard(lambda: 1.0), aep_session(tmp_path, config) as ctx:
             run_id = ctx["run_id"]
             anthropic_client(config)  # EXAMINE
             anthropic_client(config)  # ACT
@@ -178,26 +178,26 @@ def test_all_lm_calls_in_one_iteration_share_x_harness_session(tmp_path: Path) -
 
     assert mock_cls.call_count == 3
     session_ids = [
-        call.kwargs["http_client"].headers.get("x-harness-session")
+        call.kwargs["http_client"].headers.get("x-aep-session")
         for call in mock_cls.call_args_list
     ]
     assert session_ids == [run_id, run_id, run_id], (
-        f"All LLM calls in one iteration must share X-Harness-Session={run_id!r}. "
+        f"All LLM calls in one iteration must share x-aep-session={run_id!r}. "
         f"Got: {session_ids!r}"
     )
 
 
 def test_one_session_file_per_iteration_when_proxy_groups_by_run_id(tmp_path: Path) -> None:
-    """When the proxy honours X-Harness-Session, one harness_session() = one .jsonl file.
+    """When the proxy honours x-aep-session, one aep_session() = one .jsonl file.
 
-    The proxy writes all calls sharing the same X-Harness-Session to
-    <evidence>/<run_id>.jsonl.  harness_session() must report exactly one
+    The proxy writes all calls sharing the same x-aep-session to
+    <evidence>/<run_id>.jsonl.  aep_session() must report exactly one
     session_path for the iteration, not one per LLM call.
 
     All entries in that file share the same sid (SPEC §8.2: one file per session).
     """
-    config = HarnessConfig()
-    with harness_session(tmp_path, config) as ctx:
+    config = AepConfig()
+    with aep_session(tmp_path, config) as ctx:
         run_id = ctx["run_id"]
         evidence_dir = tmp_path / ".acm" / "evidence"
         evidence_dir.mkdir(parents=True)
@@ -238,20 +238,20 @@ def _raw_client(input_tokens: int = 1000, output_tokens: int = 100) -> MagicMock
 
 
 def test_anthropic_client_requires_a_spend_guard(tmp_path: Path) -> None:
-    config = HarnessConfig()
-    with harness_session(tmp_path, config):
+    config = AepConfig()
+    with aep_session(tmp_path, config):
         with pytest.raises(RuntimeError, match="spend_guard"):
             anthropic_client(config)
 
 
 def test_spend_guard_refuses_a_call_that_could_pass_the_limit_and_charges_actual_use(tmp_path: Path) -> None:
     """Checked before the call, against the worst case; charged after, from usage."""
-    config = HarnessConfig()
+    config = AepConfig()
     raw = _raw_client()
     inner = raw.messages.create  # the real call, which the guard wraps
     limit: list[float | None] = [1.0]
     with patch("anthropic.Anthropic", return_value=raw):
-        with spend_guard(lambda: limit[0]) as guard, harness_session(tmp_path, config):
+        with spend_guard(lambda: limit[0]) as guard, aep_session(tmp_path, config):
             client = anthropic_client(config)
             kwargs = {"model": "claude-haiku-4-5", "max_tokens": 1000, "system": "s",
                       "messages": [{"role": "user", "content": "hi"}]}
@@ -272,7 +272,7 @@ def test_spend_guard_refuses_a_call_that_could_pass_the_limit_and_charges_actual
 
 
 def test_spend_guard_prices_unknown_models_at_the_dearest_tier() -> None:
-    from ai_steward.harness import SpendGuard
+    from ai_steward.aep import SpendGuard
 
     guard = SpendGuard(lambda: 1.0)
     cheap = guard.admit("claude-haiku-4-5", 1000, 0)
@@ -282,11 +282,11 @@ def test_spend_guard_prices_unknown_models_at_the_dearest_tier() -> None:
 
 def test_a_failed_call_is_charged_its_worst_case_and_the_client_does_not_retry(tmp_path: Path) -> None:
     """A call that raises may still have been billed; SDK retries would bypass the guard."""
-    config = HarnessConfig()
+    config = AepConfig()
     raw = _raw_client()
     raw.messages.create.side_effect = TimeoutError("upstream timed out")
     with patch("anthropic.Anthropic", return_value=raw) as mock_cls:
-        with spend_guard(lambda: 1.0) as guard, harness_session(tmp_path, config):
+        with spend_guard(lambda: 1.0) as guard, aep_session(tmp_path, config):
             client = anthropic_client(config)
             with pytest.raises(TimeoutError):
                 client.messages.create(model="claude-haiku-4-5", max_tokens=100, messages=[])

@@ -1,6 +1,6 @@
 ﻿"""agent-evidence-proxy integration for ai-steward.
 
-All LLM calls MUST route through the harness proxy. If the proxy is
+All LLM calls MUST route through AEP. If the proxy is
 unreachable, PRE-FLIGHT fails and no LLM call is made. This is the
 structural Observable Autonomy guarantee — not optional.
 
@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-from ai_steward.config import HarnessConfig
+from ai_steward.config import AepConfig
 from ai_steward.memory import resolve_scope
 from ai_steward.pricing import CACHE_WRITE_MULTIPLIER, cost_per_token
 
@@ -44,9 +44,9 @@ _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 def _generate_ulid() -> str:
     """Generate a valid 26-character Crockford base-32 ULID.
 
-    Used to produce a pipeline-run identifier that is passed to the harness
-    proxy via X-Harness-Session.  The proxy groups all calls sharing the same
-    X-Harness-Session value into a single session file — one iteration = one
+    Used to produce a pipeline-run identifier that is passed to AEP
+    via x-aep-session.  The proxy groups all calls sharing the same
+    x-aep-session value into a single session file — one iteration = one
     .jsonl file, with EXAMINE (seq=0), ACT (seq=1), REFLECT (seq=2) chained.
     """
     ts = int(time.time() * 1000)  # milliseconds since epoch
@@ -63,8 +63,8 @@ def _generate_ulid() -> str:
     return ts_chars + rand_chars
 
 
-def is_reachable(config: HarnessConfig) -> bool:
-    """TCP-level check that the harness proxy is listening.
+def is_reachable(config: AepConfig) -> bool:
+    """TCP-level check that AEP is listening.
 
     Used in PRE-FLIGHT. Does not send an HTTP request — a TCP connection
     attempt is sufficient to confirm the port is accepting connections.
@@ -80,8 +80,8 @@ def is_reachable(config: HarnessConfig) -> bool:
         return False
 
 
-def anthropic_base_url(config: HarnessConfig) -> str:
-    """Base URL for the Anthropic SDK pointing at the harness proxy.
+def anthropic_base_url(config: AepConfig) -> str:
+    """Base URL for the Anthropic SDK pointing at AEP.
 
     Pass this as base_url when constructing anthropic.Anthropic():
 
@@ -181,31 +181,31 @@ def _guarded(create: Callable[..., Any], guard: SpendGuard) -> Callable[..., Any
     return create_within_budget
 
 
-def anthropic_client(config: HarnessConfig) -> "anthropic.Anthropic":
-    """Anthropic SDK client pre-configured for the harness proxy.
+def anthropic_client(config: AepConfig) -> "anthropic.Anthropic":
+    """Anthropic SDK client pre-configured for AEP.
 
-    INVARIANT: This function MUST only be called inside a harness_session()
+    INVARIANT: This function MUST only be called inside a aep_session()
     context. Calling it outside raises RuntimeError immediately.
 
-    The harness_session() context sets HARNESS_SESSION_ID, which is sent as
-    X-Harness-Session so that all calls of one run share one ledger file. The
-    capture location is the proxy's own configuration (HARNESS_ROOT at proxy
+    The aep_session() context sets AI_STEWARD_SESSION_ID, which is sent as
+    x-aep-session so that all calls of one run share one ledger file. The
+    capture location is the proxy's own configuration (AEP_ROOT at proxy
     start); the client does not choose it.
 
-    Usage (always inside harness_session()):
-        with harness_session(repo, config.harness):
-            client = anthropic_client(config.harness)
+    Usage (always inside aep_session()):
+        with aep_session(repo, config.aep):
+            client = anthropic_client(config.aep)
             message = client.messages.create(...)
     """
     import anthropic as _anthropic
     import httpx as _httpx
 
-    run_id = os.environ.get("HARNESS_SESSION_ID")
+    run_id = os.environ.get("AI_STEWARD_SESSION_ID")
     if run_id is None:
         raise RuntimeError(
-            "anthropic_client() called outside a harness_session() context. "
-            "All LLM API calls must be harness-captured — no exceptions. "
-            "Wrap this call inside 'with harness_session(repo, config.harness):'."
+            "anthropic_client() called outside a aep_session() context. "
+            "All LLM API calls must be AEP-captured — no exceptions. "
+            "Wrap this call inside 'with aep_session(repo, config.aep):'."
         )
 
     guard = _active_guard
@@ -219,7 +219,7 @@ def anthropic_client(config: HarnessConfig) -> "anthropic.Anthropic":
     if run_id:
         # Groups all calls sharing this run_id into one ledger file. The proxy
         # accepts only [A-Za-z0-9_-]{1,64}; a ULID qualifies.
-        default_headers["X-Harness-Session"] = run_id
+        default_headers["x-aep-session"] = run_id
 
     client = _anthropic.Anthropic(
         base_url=config.endpoint,
@@ -231,13 +231,13 @@ def anthropic_client(config: HarnessConfig) -> "anthropic.Anthropic":
 
 
 @contextmanager
-def harness_session(target_repo: Path, config: HarnessConfig):
-    """Context manager that sets HARNESS_SESSION_ID for one pipeline run.
+def aep_session(target_repo: Path, config: AepConfig):
+    """Context manager that sets AI_STEWARD_SESSION_ID for one pipeline run.
 
-    HARNESS_SESSION_ID is a per-run ULID forwarded as X-Harness-Session on every API
+    AI_STEWARD_SESSION_ID is a per-run ULID forwarded as x-aep-session on every API
     call.  The proxy groups all calls sharing this value into one ledger file
     ``<evidence>/<sid>.jsonl``, where ``<evidence>`` is the ``evidence/`` folder of the
-    repository's memory scope. The proxy must have been started with HARNESS_ROOT set
+    repository's memory scope. The proxy must have been started with AEP_ROOT set
     to that folder; the client does not tell it where to write.
 
     Yields a dict with:
@@ -248,7 +248,7 @@ def harness_session(target_repo: Path, config: HarnessConfig):
 
     The variable is restored to its prior value on exit (including on exception).
     """
-    sid_key = "HARNESS_SESSION_ID"
+    sid_key = "AI_STEWARD_SESSION_ID"
     scope = resolve_scope(target_repo)
     evidence_dir = scope.dir / "evidence"
     bound = scope.bound

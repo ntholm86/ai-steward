@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from ai_steward.config import AiStewardConfig, HarnessConfig, ModelAssignment, ScopeConfig
+from ai_steward.config import AiStewardConfig, AepConfig, ModelAssignment, ScopeConfig
 from ai_steward.pipeline._utils import _load_current_learning, _load_goal
 from ai_steward.pipeline.propose_goal import (
     _extract_proposal_content,

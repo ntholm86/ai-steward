@@ -1,4 +1,4 @@
-"""REFLECT phase — one Anthropic LLM call via harness.
+"""REFLECT phase — one Anthropic LLM call via AEP.
 
 Synthesizes the VERIFY outcome against the EXAMINE prediction, producing
 a structured reflection section for the audit trail entry.
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ai_steward.config import AiStewardConfig
-from ai_steward.harness import BudgetExceeded, anthropic_client
+from ai_steward.aep import BudgetExceeded, anthropic_client
 from ai_steward.pipeline import _prompts
 from ai_steward.pipeline._types import Finding
 
@@ -101,7 +101,7 @@ def reflect(
         config: Pipeline configuration.
         finding: The applied Finding (carries prediction and blind_spot from EXAMINE).
         diff: The applied diff (output of ``git diff HEAD -- <file>``).
-        client: Anthropic client. If None, creates one pointing at the harness.
+        client: Anthropic client. If None, creates one pointing at AEP.
                 Pass a mock client in tests to avoid real API calls.
 
     Returns:
@@ -111,7 +111,7 @@ def reflect(
     if client is None:
         import anthropic as _anthropic
 
-        client = anthropic_client(config.harness)
+        client = anthropic_client(config.aep)
 
     prediction = finding.prediction or finding.proposed_change
     user_content = (

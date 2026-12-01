@@ -1,4 +1,4 @@
-"""EXAMINE phase — one Anthropic LLM call via harness.
+"""EXAMINE phase — one Anthropic LLM call via AEP.
 
 Combines ANALYZE and PROPOSE: asks the model to identify one improvement
 AND describe the specific change in a single prompt. Returns a Finding,
@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.grant import path_matches
-from ai_steward.harness import anthropic_client
+from ai_steward.aep import anthropic_client
 from ai_steward.memory import acm_dir, resolve_scope
 from ai_steward.pipeline import _prompts
 from ai_steward.pipeline._types import Finding, Outcome, Redesign, Rejected, Silence
@@ -312,7 +312,7 @@ _BINARY_HEURISTIC_BYTES = 8192
 # Directories excluded when using the default scope (**/*).
 # Operators who set scope.allowed explicitly are fully in control.
 _DEFAULT_SKIP_DIRS = frozenset({
-    ".acm", ".git", ".harness",
+    ".acm", ".git",
     "__pycache__", ".mypy_cache", ".pytest_cache",
     "node_modules", ".venv", "venv", ".tox",
 })
@@ -386,7 +386,7 @@ def examine(
     Args:
         repo: Repository root.
         config: Pipeline configuration.
-        client: Anthropic client. If None, creates one pointing at the harness.
+        client: Anthropic client. If None, creates one pointing at AEP.
                 Pass a mock client in tests to avoid real API calls.
 
     Returns:
@@ -395,7 +395,7 @@ def examine(
         Only a bounded Silence is silence.
     """
     if client is None:
-        client = anthropic_client(config.harness)
+        client = anthropic_client(config.aep)
 
     files = _collect_files(repo, config)
     if not files:

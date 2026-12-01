@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Breaking: the evidence proxy is called AEP everywhere.** Following AEP's
+  own rename, the client speaks `x-aep-session`; the config key `harness:` is
+  now `aep:` (the old key fails, naming the new one); the module
+  `ai_steward.harness` is `ai_steward.aep` (`AepConfig`, `aep_session`); and
+  trail records list "AEP sessions". Start AEP with `AEP_ROOT` instead of
+  `HARNESS_ROOT`. Requires an AEP build with the rename.
+
 - **The account comes before the act.** Before ACT, the steward writes a
   checkpoint record: intent, decision, prediction, risk and file. The final
   record names the checkpoint it completes; a cycle that stops after it (ACT
@@ -39,8 +46,7 @@
   `max_tokens_learn`, `max_tokens_propose_goal`, `models.act`,
   `models.learn`). An old key fails with a message naming the new one, and
   unknown keys are refused instead of silently ignored. The unused
-  `vision.md` fallback is removed. "harness" stays where it is AEP's own
-  protocol (`HARNESS_ROOT`, `x-harness-session`).
+  `vision.md` fallback is removed.
 - Adds the grant: the steward's authority, confirmed by the principal as one
   `ai-steward-grant` block in the goal. No cycle runs without a current grant;
   a revoked grant stops the next cycle; the grant is re-read at the write

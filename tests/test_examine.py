@@ -669,7 +669,7 @@ def test_examine_delivers_operational_rules_beyond_head_window(tmp_path: Path) -
         f"# learning\n\n{padding}\n\n"
         f"## Active operational rules\n\n"
         f"- V1 stops before release. Inviolable.\n"
-        f"- Harness proxy outside autonomous scope.\n"
+        f"- AEP outside autonomous scope.\n"
     )
     (tmp_path / ".acm" / "learning.md").write_text(learning, encoding="utf-8")
     config = _make_config(tmp_path)

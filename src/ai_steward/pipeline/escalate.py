@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ai_steward.config import AiStewardConfig
-from ai_steward.harness import anthropic_client
+from ai_steward.aep import anthropic_client
 from ai_steward.memory import acm_dir, read_trail, trail_exists, trail_location
 from ai_steward.pipeline import _prompts
 from ai_steward.pipeline._utils import _load_goal
@@ -101,7 +101,7 @@ def escalate(
     logger.info("ESCALATE phase starting (trigger: %s)", trigger)
 
     if client is None:
-        client = anthropic_client(config.harness)
+        client = anthropic_client(config.aep)
 
     goal = _load_goal(repo, config.goal_budget_chars)
     failure_context = _load_failure_context(repo)

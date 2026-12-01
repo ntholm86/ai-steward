@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.grant import GrantError, load_grant
-from ai_steward.harness import BudgetExceeded, harness_session, is_reachable, spend_guard
+from ai_steward.aep import BudgetExceeded, aep_session, is_reachable, spend_guard
 from ai_steward.memory import (
     MemoryResolutionError,
     MemoryScope,
@@ -185,7 +185,6 @@ binary_heuristic_bytes: 8192
 default_skip_dirs:
   - ".acm"
   - ".git"
-  - ".harness"
   - "__pycache__"
   - ".mypy_cache"
   - ".pytest_cache"
@@ -319,9 +318,9 @@ def doctor(repo: str) -> None:
 
     if config is not None:
         checks.append((
-            f"harness reachable ({config.harness.endpoint})",
-            is_reachable(config.harness),
-            "start agent-evidence-proxy, or update harness.endpoint in .ai-steward.yaml",
+            f"AEP reachable ({config.aep.endpoint})",
+            is_reachable(config.aep),
+            "start agent-evidence-proxy, or update aep.endpoint in .ai-steward.yaml",
         ))
         if config.verify_command:
             passed, count = run_verify_command(config.verify_command, repo_path)
@@ -440,7 +439,7 @@ def learn(repo: str) -> None:
     click.echo(f"LEARN: Reading trail and forming arc-claims...")
     try:
         with spend_guard(lambda: _spend_limit(repo_path, config)[0]), \
-                harness_session(repo_path, config.harness):
+                aep_session(repo_path, config.aep):
             content, in_tok, out_tok = learn_phase(repo_path, config, trigger="manual")
     except BudgetExceeded as exc:
         click.echo(f"STOPPED: {exc}", err=True)
@@ -600,7 +599,7 @@ def run_loop(repo: str) -> None:
                                 f"\nLEARN: {successful_cycles} successful cycles"
                                 " — re-reading trail..."
                             )
-                            with harness_session(repo_path, config.harness):
+                            with aep_session(repo_path, config.aep):
                                 content, in_tok, out_tok = learn_phase(
                                     repo_path, config, trigger="auto"
                                 )
@@ -617,7 +616,7 @@ def run_loop(repo: str) -> None:
                         # PROPOSE GOAL phase — classify the silence and propose next goal
                         if trail_exists(repo_path):
                             click.echo("PROPOSE GOAL: classifying silence — reading goal and trail...")
-                            with harness_session(repo_path, config.harness):
+                            with aep_session(repo_path, config.aep):
                                 proposal, g_in_tok, g_out_tok = propose_goal_phase(
                                     repo_path, config, trigger=f"nothing_found_streak_{nothing_found_streak}"
                                 )
@@ -648,7 +647,7 @@ def run_loop(repo: str) -> None:
                                 f"\nESCALATE: {failure_streak} consecutive failures"
                                 " — classifying failure pattern..."
                             )
-                            with harness_session(repo_path, config.harness):
+                            with aep_session(repo_path, config.aep):
                                 report, e_in_tok, e_out_tok = escalate_phase(
                                     repo_path, config,
                                     trigger=f"failure_streak_{failure_streak}",

@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ai_steward.config import AiStewardConfig
-from ai_steward.harness import anthropic_client
+from ai_steward.aep import anthropic_client
 from ai_steward.memory import acm_dir, last_trail_entry, read_trail, trail_exists, trail_location
 from ai_steward.pipeline import _prompts
 from ai_steward.pipeline._utils import _load_current_learning, _load_goal, _load_learning
@@ -95,7 +95,7 @@ def learn(
     logger.info("LEARN phase starting (trigger: %s)", trigger)
 
     if client is None:
-        client = anthropic_client(config.harness)
+        client = anthropic_client(config.aep)
 
     # Build context
     goal = _load_goal(repo, config.goal_budget_chars)

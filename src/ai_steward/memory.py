@@ -29,7 +29,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 _TRAIL_FILE = "audit-trail.md"
-_AGENT_LINE = "ai-steward (autonomous engine; the model is recorded under Harness sessions)"
+_AGENT_LINE = "ai-steward (autonomous engine; the model is recorded under AEP sessions)"
 
 _warned: set[str] = set()
 

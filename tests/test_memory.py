@@ -14,8 +14,8 @@ from click.testing import CliRunner
 
 from ai_steward import memory
 from ai_steward.cli import main
-from ai_steward.config import HarnessConfig
-from ai_steward.harness import harness_session
+from ai_steward.config import AepConfig
+from ai_steward.aep import aep_session
 from ai_steward.memory import (
     MemoryResolutionError,
     acm_dir,
@@ -280,7 +280,7 @@ def test_bound_record_carries_the_acm_envelope(bound: tuple[Path, Path, Path]) -
     finding = _finding()
     finding.grant_revision = 4
     ledger = str(scope_dir / "evidence" / "01KZSESSION.jsonl")
-    record(repo, AiStewardConfig(repo=repo, models=models), finding, diff="", harness_session_paths=[ledger])
+    record(repo, AiStewardConfig(repo=repo, models=models), finding, diff="", aep_session_paths=[ledger])
 
     text = next((scope_dir / "records").glob("*.md")).read_text(encoding="utf-8")
     fields = dict(re.findall(r"^- ([a-z-]+): (.*)$", text, re.M))
@@ -354,16 +354,16 @@ def test_bound_goal_scope_only(bound: tuple[Path, Path, Path]) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Harness and loop integration
+# AEP and loop integration
 # ---------------------------------------------------------------------------
 
 
-def test_harness_session_paths_are_absolute_in_evidence_when_bound(
+def test_aep_session_paths_are_absolute_in_evidence_when_bound(
     bound: tuple[Path, Path, Path],
 ) -> None:
     repo, _, scope_dir = bound
     session_id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
-    with harness_session(repo, HarnessConfig()) as result:
+    with aep_session(repo, AepConfig()) as result:
         evidence = scope_dir / "evidence"
         evidence.mkdir()
         (evidence / f"{session_id}.jsonl").write_bytes(b'{"v":1}\n')

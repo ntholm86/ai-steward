@@ -12,7 +12,7 @@ models:
   verify: claude-haiku-4-5     # tier-0 in V1 — no LLM call fires here; keep cheap
   judge: claude-opus-4-5       # highest-stakes gate (sparingly used); worth paying for
 
-harness:
+aep:
   endpoint: "http://localhost:8474"
 
 scope:
@@ -30,8 +30,8 @@ max_iterations: 8          # hard cap on cycles per run-loop invocation; the loo
                            # an ESCALATE trigger. With review_branch (default true) each
                            # proposal commits to a per-run review branch, so all 8 cycles can
                            # complete unattended; you review the batch diff afterwards.
-budget_usd: 1.0            # cumulative LLM cost ceiling per run-loop, estimated from harness-
-                           # measured token counts; loop stops when reached. ~$0.15-0.20/cycle
+budget_usd: 1.0            # cumulative LLM cost ceiling per run-loop, estimated from provider-
+                           # reported token counts; loop stops when reached. ~$0.15-0.20/cycle
                            # on sonnet-4-5 (measured 2026-06-22), so $1.00 covers ~5-7 cycles.
 max_tokens_examine: 4096      # max output tokens for the EXAMINE call (5-step reasoning + JSON
                            # proposal); 1024 truncated the response mid-JSON

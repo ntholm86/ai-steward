@@ -58,7 +58,7 @@ def record(
     config: AiStewardConfig,
     finding: Finding,
     diff: str,
-    harness_session_paths: list[str] | None = None,
+    aep_session_paths: list[str] | None = None,
 ) -> str:
     """Append a trail entry and stage the changed file.
 
@@ -67,17 +67,17 @@ def record(
         config: Pipeline configuration — used for model-appropriate cost estimation.
         finding: The change that was applied by ACT.
         diff: Output of ``git diff HEAD -- <file>`` captured before staging.
-        harness_session_paths: Repo-relative paths to all harness session files
+        aep_session_paths: Repo-relative paths to all AEP ledger files
             created during this pipeline run (EXAMINE + ACT + REFLECT), or
-            None / empty when the harness was not running.
+            None / empty when AEP was not running.
 
     Returns:
         The trail entry string that was appended.
     """
     cycle_cost_usd = _estimate_cycle_cost(config, finding)
-    entry = _build_entry(finding, diff, harness_session_paths, cycle_cost_usd=cycle_cost_usd)
+    entry = _build_entry(finding, diff, aep_session_paths, cycle_cost_usd=cycle_cost_usd)
     write_trail_entry(
-        repo, entry, _trail_slug(finding), authority=_authority(finding), evidence=tuple(harness_session_paths or ())
+        repo, entry, _trail_slug(finding), authority=_authority(finding), evidence=tuple(aep_session_paths or ())
     )
     _stage_file(repo, finding.file)
     return entry
@@ -91,7 +91,7 @@ def record(
 def _build_entry(
     finding: Finding,
     diff: str,
-    harness_session_paths: list[str] | None = None,
+    aep_session_paths: list[str] | None = None,
     cycle_cost_usd: float = 0.0,
 ) -> str:
     """Build a structured trail entry from a Finding.
@@ -111,10 +111,10 @@ def _build_entry(
     """
     today = date.today().isoformat()
     cycle_cost = cycle_cost_usd
-    if harness_session_paths:
-        session_line = ", ".join(f"`{p}`" for p in harness_session_paths)
+    if aep_session_paths:
+        session_line = ", ".join(f"`{p}`" for p in aep_session_paths)
     else:
-        session_line = "not captured (harness not running or no calls made)"
+        session_line = "not captured (AEP not running or no calls made)"
     return (
         f"\n---\n\n"
         f"## {today} \u2014 ai-steward: {finding.description}\n\n"
@@ -146,7 +146,7 @@ def _build_entry(
         f"\u2014 ACT {finding.act_input_tokens}/{finding.act_output_tokens} "
         f"\u2014 REFLECT {finding.reflect_input_tokens}/{finding.reflect_output_tokens} "
         f"\u2014 cycle est. ${cycle_cost:.5f} USD  \n"
-        f"**Harness sessions:** {session_line}  \n\n"
+        f"**AEP sessions:** {session_line}  \n\n"
         f"**Diff:**\n```diff\n{diff}\n```\n\n"
         f"*Staged for operator review. Not committed.*\n"
     )
@@ -156,7 +156,7 @@ def record_examination(
     repo: Path,
     outcome: Silence | Redesign,
     grant_revision: int | None,
-    harness_session_paths: list[str] | None = None,
+    aep_session_paths: list[str] | None = None,
 ) -> str:
     """Record a bounded silence or a redesign argument; both are outcomes the trail must show."""
     today = date.today().isoformat()
@@ -177,7 +177,7 @@ def record_examination(
             f"**Cost:** {outcome.cost or 'not given'}\n"
         )
     authority = f"grant revision {grant_revision}" if grant_revision is not None else "unresolved"
-    write_trail_entry(repo, entry, slug, authority=authority, evidence=tuple(harness_session_paths or ()))
+    write_trail_entry(repo, entry, slug, authority=authority, evidence=tuple(aep_session_paths or ()))
     return entry
 
 

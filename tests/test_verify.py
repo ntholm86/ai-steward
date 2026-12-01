@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_steward.config import AiStewardConfig, HarnessConfig, ModelAssignment
+from ai_steward.config import AiStewardConfig, AepConfig, ModelAssignment
 from ai_steward.pipeline.verify import verify
 from ai_steward.rollback import rollback_file
 

@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 # Keys renamed to the ACS vocabulary (2026-12-01); an old key fails loudly, never silently.
 _RENAMED_KEYS = {
+    "harness": "aep",
     "reorient_interval": "learn_interval",
     "reorient_trail_budget_chars": "learn_trail_budget_chars",
     "orient_head_budget_chars": "learning_head_budget_chars",
@@ -56,7 +57,7 @@ _KNOWN_REFLECT_LENSES: frozenset[str] = frozenset({
 })
 
 
-class HarnessConfig(BaseModel):
+class AepConfig(BaseModel):
     """Connection config for agent-evidence-proxy (port 8474 by default)."""
 
     model_config = ConfigDict(extra="forbid")
@@ -139,7 +140,7 @@ class AiStewardConfig(BaseModel):
         return _refuse_renamed(data, _RENAMED_KEYS, "")
 
     repo: Path
-    harness: HarnessConfig = HarnessConfig()
+    aep: AepConfig = AepConfig()
     models: ModelAssignment
     scope: ScopeConfig = ScopeConfig()
     lenses: list[str] = ['mandate', 'examination']
@@ -164,7 +165,7 @@ class AiStewardConfig(BaseModel):
     goal_budget_chars: int = 3000  # total character budget for goal.md excerpts in EXAMINE context
     binary_heuristic_bytes: int = 8192  # first N bytes inspected for NUL byte (binary file detection)
     default_skip_dirs: list[str] = [  # directories skipped when scope.allowed is empty
-        ".acm", ".git", ".harness",
+        ".acm", ".git",
         "__pycache__", ".mypy_cache", ".pytest_cache",
         "node_modules", ".venv", "venv", ".tox",
     ]
