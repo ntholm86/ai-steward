@@ -11,31 +11,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from ai_steward.memory import acm_dir, read_trail, resolve_scope, trail_exists, trail_location
-
-_BOUNDED_GOAL_START = "<!-- current-goal: complete -->"
-_BOUNDED_GOAL_END = "<!-- goal-history -->"
-
-
-def _extract_bounded_goal(text: str) -> str | None:
-    """Extract the bounded current mandate from a goal.md, if marked.
-
-    When a goal contains the exact markers
-    <!-- current-goal: complete --> and <!-- goal-history -->
-    in that order, the content between them is the operator-confirmed current
-    mandate (the skills-suite bounded-read convention). That bounded section
-    is small and authoritative; the dated history below the end marker is
-    provenance, not active instruction -- tail-truncation into it would
-    deliver superseded sections and miss the mandate entirely.
-    """
-    start = text.find(_BOUNDED_GOAL_START)
-    if start < 0:
-        return None
-    end = text.find(_BOUNDED_GOAL_END, start)
-    if end < 0:
-        return None
-    return text[start + len(_BOUNDED_GOAL_START) : end].strip()
-
+from ai_steward.memory import acm_dir, bounded_goal, read_trail, resolve_scope, trail_exists, trail_location
 
 def _truncate_goal(text: str, char_limit: int) -> str:
     """Truncate a goal.md to char_limit, starting at the nearest section
@@ -46,7 +22,7 @@ def _truncate_goal(text: str, char_limit: int) -> str:
     returned whole when it fits the budget, else head-truncated to it -- the
     mandate is the content phases must see; the history tail is not.
     """
-    bounded = _extract_bounded_goal(text)
+    bounded = bounded_goal(text)
     if bounded is not None:
         if len(bounded) <= char_limit:
             return bounded

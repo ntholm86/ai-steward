@@ -31,6 +31,23 @@ logger = logging.getLogger(__name__)
 _TRAIL_FILE = "audit-trail.md"
 _AGENT_LINE = "ai-steward (the model is recorded under AEP sessions)"
 
+GOAL_CURRENT = "<!-- current-goal: complete -->"
+GOAL_HISTORY = "<!-- goal-history -->"
+
+
+def goal_marker(text: str, marker: str) -> int:
+    """Offset of ``marker`` on a line of its own, or -1; a mention inside prose is not the marker."""
+    m = re.search(rf"^[ \t]*{re.escape(marker)}[ \t]*$", text, re.MULTILINE)
+    return m.start() if m else -1
+
+
+def bounded_goal(text: str) -> str | None:
+    """The goal's current section, or None without both markers in order (ACM reference-layout examples)."""
+    start, end = goal_marker(text, GOAL_CURRENT), goal_marker(text, GOAL_HISTORY)
+    if start == -1 or end < start:
+        return None
+    return text[start:end].split("\n", 1)[1].strip() if "\n" in text[start:end] else ""
+
 _warned: set[str] = set()
 
 

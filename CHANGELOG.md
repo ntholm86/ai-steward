@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **One goal-marker reader; the context loaders no longer misread the goal.**
+  The loaders that give EXAMINE, LEARN and PROPOSE GOAL the current goal
+  found the markers anywhere in the text, so a goal that names the markers
+  in its prose (AI Steward's own does) was cut at the wrong place; the grant
+  reader already required each marker on a line of its own. Both now use
+  `memory.bounded_goal`. Tests run ACM's reference-layout examples
+  (`reference-layout/conformance.json`: record fields, goal markers); CI
+  clones ACM beside the repository, and the tests fail if it is missing.
+
 - **One copy of each helper; two drift bugs fixed.** Every phase calls the
   model through one helper (`ask`), still on the AEP-captured, spend-guarded
   client; one trail-tail loader and one fenced-block extractor replace three

@@ -19,6 +19,7 @@ from ai_steward.aep import aep_session
 from ai_steward.memory import (
     MemoryResolutionError,
     acm_dir,
+    bounded_goal,
     read_trail,
     resolve_scope,
     trail_exists,
@@ -426,3 +427,36 @@ def test_init_scaffolds_goal_into_scope_when_bound(bound: tuple[Path, Path, Path
     assert (scope_dir / "goal.md").is_file()
     assert not (repo / ".acm").exists()
     assert str(scope_dir / "goal.md") in result.output
+
+
+# ---------------------------------------------------------------------------
+# ACM reference-layout examples: the same file ACS runs, so the copies cannot drift
+# ---------------------------------------------------------------------------
+
+
+def _acm_examples() -> dict:
+    root = Path(os.environ.get("ACM_SPEC_DIR") or Path(__file__).resolve().parents[2] / "agent-context-memory")
+    path = root / "reference-layout" / "conformance.json"
+    assert path.is_file(), (
+        f"ACM reference-layout examples not found at {path}: clone agent-context-memory "
+        "beside this repository or set ACM_SPEC_DIR"
+    )
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_a_bound_record_carries_every_reference_layout_field(bound: tuple[Path, Path, Path]) -> None:
+    envelope = _acm_examples()["record_envelope"]
+    repo, _, _ = bound
+
+    target = write_trail_entry(repo, "\n---\n\n## 2026-01-01 \u2014 x\n\nbody\n", "x")
+
+    fields = dict(re.findall(r"^- ([a-z-]+): (.*)$", target.read_text(encoding="utf-8"), re.M))
+    assert set(envelope["required_fields"]) <= set(fields), set(envelope["required_fields"]) - set(fields)
+    for name, allowed in envelope["allowed_values"].items():
+        assert fields[name] in allowed, name
+
+
+def test_goal_markers_follow_the_reference_layout() -> None:
+    for case in _acm_examples()["goal_markers"]["cases"]:
+        assert bounded_goal(case["text"]) == case["current"], case["name"]
+

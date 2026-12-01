@@ -30,10 +30,8 @@ from pathlib import Path
 
 import yaml
 
-from ai_steward.memory import MemoryResolutionError, acm_dir
+from ai_steward.memory import GOAL_CURRENT, GOAL_HISTORY, MemoryResolutionError, acm_dir, goal_marker
 
-_CURRENT = "<!-- current-goal: complete -->"
-_HISTORY = "<!-- goal-history -->"
 _TAG = "ai-steward-grant"
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^`\s]*)[^`]*$")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -141,18 +139,12 @@ def path_matches(path: Path, pattern: str) -> bool:
     return match(0, 0)
 
 
-def _marker(text: str, marker: str) -> int:
-    """Offset of ``marker`` on a line of its own, or -1; a mention inside prose is not the marker."""
-    m = re.search(rf"^[ \t]*{re.escape(marker)}[ \t]*$", text, re.MULTILINE)
-    return m.start() if m else -1
-
-
 def _current_section(text: str) -> str:
     """The current goal: everything before the history marker, from the current marker if present."""
-    end = _marker(text, _HISTORY)
+    end = goal_marker(text, GOAL_HISTORY)
     if end != -1:
         text = text[:end]
-    start = _marker(text, _CURRENT)
+    start = goal_marker(text, GOAL_CURRENT)
     return text[start:] if start != -1 else text
 
 
