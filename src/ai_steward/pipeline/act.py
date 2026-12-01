@@ -24,6 +24,7 @@ from ai_steward.grant import GrantError, load_grant
 from ai_steward.aep import anthropic_client
 from ai_steward.pipeline import _prompts
 from ai_steward.pipeline._types import Finding
+from ai_steward.pipeline._utils import ask
 
 if TYPE_CHECKING:
     import anthropic
@@ -82,29 +83,13 @@ def act(
     )
 
     try:
-        response = client.messages.create(
-            model=config.models.act,
-            max_tokens=config.max_tokens_act,
-            system=_SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": user_message}],
+        new_content, _in_tok, _out_tok = ask(
+            client, model=config.models.act, max_tokens=config.max_tokens_act,
+            system=_SYSTEM_PROMPT, user=user_message,
         )
     except AnthropicError as exc:
         logger.warning("ACT LLM call failed: %s", exc)
         return False, f"LLM call failed: {exc}", 0, 0, 0
-
-    # Capture token usage before extracting content
-    try:
-        _in_tok = int(response.usage.input_tokens)
-        _out_tok = int(response.usage.output_tokens)
-    except (AttributeError, TypeError, ValueError):
-        _in_tok = 0
-        _out_tok = 0
-
-    new_content = ""
-    for block in response.content:
-        if hasattr(block, "text"):
-            new_content = block.text
-            break
 
     # Strip markdown code fences if the model ignored the instruction.
     if new_content.lstrip().startswith("```"):

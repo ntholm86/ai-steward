@@ -8,9 +8,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from ai_steward.config import AiStewardConfig, AepConfig, ModelAssignment, ScopeConfig
+from ai_steward.pipeline._utils import markdown_block
 from ai_steward.pipeline._utils import _load_goal
 from ai_steward.pipeline.escalate import (
-    _extract_report_content,
     _load_failure_context,
     escalate,
     write_report,
@@ -100,29 +100,29 @@ class TestLoadFailureContext:
 
 
 # ---------------------------------------------------------------------------
-# _extract_report_content tests
+# markdown_block tests
 # ---------------------------------------------------------------------------
 
 
 class TestExtractReportContent:
     def test_extracts_markdown_fence(self) -> None:
         raw = "```markdown\n# Report\n\nContent here.\n```"
-        result = _extract_report_content(raw)
+        result = markdown_block(raw)
         assert result == "# Report\n\nContent here."
 
     def test_extracts_generic_fence(self) -> None:
         raw = "```\n# Report\n\nContent here.\n```"
-        result = _extract_report_content(raw)
+        result = markdown_block(raw)
         assert result == "# Report\n\nContent here."
 
     def test_falls_back_to_raw_when_no_fence(self) -> None:
         raw = "# Report\n\nContent here."
-        result = _extract_report_content(raw)
+        result = markdown_block(raw)
         assert result == raw
 
     def test_strips_whitespace(self) -> None:
         raw = "  plain content  "
-        result = _extract_report_content(raw)
+        result = markdown_block(raw)
         assert result == "plain content"
 
 

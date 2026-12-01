@@ -8,9 +8,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from ai_steward.config import AiStewardConfig, AepConfig, ModelAssignment, ScopeConfig
+from ai_steward.pipeline._utils import markdown_block
 from ai_steward.pipeline._utils import _load_current_learning, _load_goal
 from ai_steward.pipeline.propose_goal import (
-    _extract_proposal_content,
     _load_recent_trail,
     propose_goal,
     write_proposal,
@@ -128,25 +128,25 @@ class TestLoadRecentTrail:
 
 
 # ---------------------------------------------------------------------------
-# _extract_proposal_content tests
+# markdown_block tests
 # ---------------------------------------------------------------------------
 
 
 class TestExtractProposalContent:
     def test_extracts_from_markdown_fence(self) -> None:
         response = "Here it is:\n\n```markdown\n# Proposal\n\nContent.\n```\n\nDone."
-        result = _extract_proposal_content(response)
+        result = markdown_block(response)
         assert result.startswith("# Proposal")
         assert "Done." not in result
 
     def test_extracts_from_generic_fence(self) -> None:
         response = "```\n# Proposal\n\nContent.\n```"
-        result = _extract_proposal_content(response)
+        result = markdown_block(response)
         assert "# Proposal" in result
 
     def test_falls_back_to_raw(self) -> None:
         response = "# Proposal\n\nNo fence here."
-        result = _extract_proposal_content(response)
+        result = markdown_block(response)
         assert "No fence here" in result
 
 
@@ -174,6 +174,20 @@ class TestProposeGoal:
         assert "NOTHING FOUND." in user_content
         assert in_tok == 200
         assert out_tok == 80
+
+    def test_sends_the_current_learning_and_the_markers(self, tmp_path: Path) -> None:
+        acm = tmp_path / ".acm"
+        (acm / "generated").mkdir(parents=True)
+        (acm / "learning.md").write_text("# learning\n\nCURRENT SYNTHESIS", encoding="utf-8")
+        (acm / "generated" / "trail-markers.md").write_text("MARKER SURFACE", encoding="utf-8")
+        (acm / "audit-trail.md").write_text("## Entry\n", encoding="utf-8")
+        client = _mock_client("```markdown\nx\n```")
+
+        propose_goal(tmp_path, _make_config(tmp_path), trigger="test", client=client)
+
+        user_content = client.messages.create.call_args[1]["messages"][0]["content"]
+        assert "CURRENT SYNTHESIS" in user_content
+        assert user_content.count("MARKER SURFACE") == 1
 
     def test_returns_extracted_proposal(self, tmp_path: Path) -> None:
         acm = tmp_path / ".acm"

@@ -1,6 +1,6 @@
 """Shared utilities for the ai-steward pipeline.
 
-Functions here are tier-0 (no LLM calls) and used by multiple phases.
+Used by multiple phases; ``ask`` is the one place a phase calls a model.
 """
 
 from __future__ import annotations
@@ -9,8 +9,9 @@ import re
 import shlex
 import subprocess
 from pathlib import Path
+from typing import Any
 
-from ai_steward.memory import acm_dir, resolve_scope
+from ai_steward.memory import acm_dir, read_trail, resolve_scope, trail_exists, trail_location
 
 _BOUNDED_GOAL_START = "<!-- current-goal: complete -->"
 _BOUNDED_GOAL_END = "<!-- goal-history -->"
@@ -101,6 +102,55 @@ def _load_current_learning(repo: Path) -> str:
     return learning_file.read_text(encoding="utf-8")
 
 
+def ask(client: Any, *, model: str, max_tokens: int, system: str, user: str) -> tuple[str, int, int]:
+    """One model call: the reply's text and its (input, output) token counts.
+
+    The client comes from ``anthropic_client``, so the call is AEP-captured and
+    spend-guarded; errors propagate for the phase to handle.
+    """
+    message = client.messages.create(
+        model=model, max_tokens=max_tokens, system=system,
+        messages=[{"role": "user", "content": user}],
+    )
+    text = "".join(block.text for block in (message.content or []) if isinstance(getattr(block, "text", None), str))
+    try:
+        return text, int(message.usage.input_tokens), int(message.usage.output_tokens)
+    except (AttributeError, TypeError, ValueError):
+        return text, 0, 0
+
+
+def tail(text: str, budget_chars: int) -> str:
+    """The newest ``budget_chars`` of ``text``, marked when cut."""
+    if len(text) > budget_chars:
+        return f"[truncated to last {budget_chars} chars]\n\n" + text[-budget_chars:]
+    return text
+
+
+def trail_tail(repo: Path, budget_chars: int) -> str:
+    """The newest part of the trail, or a note naming where it was looked for."""
+    if not trail_exists(repo):
+        return f"[No audit-trail.md found (checked {trail_location(repo)})]"
+    return tail(read_trail(repo), budget_chars)
+
+
+def markdown_block(response_text: str) -> str:
+    """The content of the first fenced block (``markdown`` preferred), else the stripped text."""
+    if "```markdown" in response_text:
+        start = response_text.find("```markdown") + len("```markdown")
+        end = response_text.find("```", start)
+        if end > start:
+            return response_text[start:end].strip()
+    if "```" in response_text:
+        start = response_text.find("```") + 3
+        newline = response_text.find("\n", start)
+        if newline > start:
+            start = newline + 1
+        end = response_text.find("```", start)
+        if end > start:
+            return response_text[start:end].strip()
+    return response_text.strip()
+
+
 def _load_learning(repo: Path, budget_chars: int = 20000) -> str:
     """Load generated/trail-markers.md — the pre-extracted [!REALIZATION]/[!REVERSAL] surface.
 
@@ -112,10 +162,7 @@ def _load_learning(repo: Path, budget_chars: int = 20000) -> str:
     learning_file = acm_dir(repo) / "generated" / "trail-markers.md"
     if not learning_file.exists():
         return "[No generated/trail-markers.md found — run record.py markers --write to generate it]"
-    content = learning_file.read_text(encoding="utf-8")
-    if len(content) > budget_chars:
-        return f"[truncated to last {budget_chars} chars]\n\n" + content[-budget_chars:]
-    return content
+    return tail(learning_file.read_text(encoding="utf-8"), budget_chars)
 
 
 def run_verify_command(cmd: str, repo: Path) -> tuple[bool, int]:

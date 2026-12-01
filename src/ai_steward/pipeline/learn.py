@@ -25,9 +25,9 @@ from typing import TYPE_CHECKING
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.aep import anthropic_client
-from ai_steward.memory import acm_dir, last_trail_entry, read_trail, trail_exists, trail_location
+from ai_steward.memory import acm_dir, last_trail_entry
 from ai_steward.pipeline import _prompts
-from ai_steward.pipeline._utils import _load_current_learning, _load_goal, _load_learning
+from ai_steward.pipeline._utils import _load_current_learning, _load_goal, _load_learning, ask, markdown_block, trail_tail
 
 if TYPE_CHECKING:
     import anthropic
@@ -36,42 +36,10 @@ logger = logging.getLogger(__name__)
 
 
 def _load_audit_trail(repo: Path, budget_chars: int = 50000) -> str:
-    """Load the full audit trail (audit-trail.md and bound records/), truncated to budget if necessary."""
-    if not trail_exists(repo):
-        return f"[No audit-trail.md found (checked {trail_location(repo)})]"
-    content = read_trail(repo)
-    if len(content) > budget_chars:
-        # Take the most recent entries (end of file)
-        return f"[truncated to last {budget_chars} chars]\n\n" + content[-budget_chars:]
-    return content
+    """The trail, newest part kept when over budget (audit-trail.md and bound records/)."""
+    return trail_tail(repo, budget_chars)
 
 
-def _extract_learning_content(response_text: str) -> str:
-    """Extract the learning.md content from the model's response.
-
-    The model is instructed to return only markdown in a code fence.
-    Extract it; fall back to raw response if no fence found.
-    """
-    # Look for markdown code fence
-    if "```markdown" in response_text:
-        start = response_text.find("```markdown") + len("```markdown")
-        end = response_text.find("```", start)
-        if end > start:
-            return response_text[start:end].strip()
-
-    # Look for generic code fence
-    if "```" in response_text:
-        start = response_text.find("```") + 3
-        # Skip language tag if present
-        newline = response_text.find("\n", start)
-        if newline > start:
-            start = newline + 1
-        end = response_text.find("```", start)
-        if end > start:
-            return response_text[start:end].strip()
-
-    # No fence found — use raw response
-    return response_text.strip()
 
 
 def learn(
@@ -135,21 +103,11 @@ Target name: {repo.name}
 
     logger.debug("LEARN user content length: %d chars", len(user_content))
 
-    model = config.models.learn or config.models.analyze
-    message = client.messages.create(
-        model=model,
-        max_tokens=config.max_tokens_learn,
-        system=_prompts.LEARN_SYSTEM,
-        messages=[{"role": "user", "content": user_content}],
+    response_text, input_tokens, output_tokens = ask(
+        client, model=config.models.learn or config.models.analyze, max_tokens=config.max_tokens_learn,
+        system=_prompts.LEARN_SYSTEM, user=user_content,
     )
-
-    block = message.content[0] if message.content else None
-    response_text = getattr(block, "text", "") or "" if block else ""
-    learning_content = _extract_learning_content(response_text)
-
-    # Extract token counts
-    input_tokens = getattr(message.usage, "input_tokens", 0)
-    output_tokens = getattr(message.usage, "output_tokens", 0)
+    learning_content = markdown_block(response_text)
 
     logger.info(
         "LEARN complete: %d input tokens, %d output tokens",

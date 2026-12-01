@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **One copy of each helper; two drift bugs fixed.** Every phase calls the
+  model through one helper (`ask`), still on the AEP-captured, spend-guarded
+  client; one trail-tail loader and one fenced-block extractor replace three
+  copies each. Found on the way: PROPOSE GOAL never saw the current
+  `learning.md` (a second assignment overwrote it with the marker surface),
+  and the trail and the CLI estimated a cycle's cost with different prices.
+  One estimator now prices each phase at its own model, REFLECT included.
+  The config keys `input_cost_per_million_tokens` and
+  `output_cost_per_million_tokens` are removed and fail with a message; they
+  only fed the second estimator, and the init template wrongly said they
+  enforced the budget. The EXAMINE waste lens also looks for duplication.
+
 - **Records say the work was autonomous.** Every steward record carries
   `actor-mode: autonomous` (ACM R-16). It shows who did the work; it does not
   change how much the record is trusted, which follows its tier and evidence.

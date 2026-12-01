@@ -16,6 +16,10 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 # Keys renamed to the ACS vocabulary (2026-12-01); an old key fails loudly, never silently.
+_REMOVED_KEYS = {
+    "input_cost_per_million_tokens": "removed; prices come from the per-model table in ai_steward/pricing.py",
+    "output_cost_per_million_tokens": "removed; prices come from the per-model table in ai_steward/pricing.py",
+}
 _RENAMED_KEYS = {
     "harness": "aep",
     "reorient_interval": "learn_interval",
@@ -137,6 +141,10 @@ class AiStewardConfig(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def refuse_renamed(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            removed = [k for k in _REMOVED_KEYS if k in data]
+            if removed:
+                raise ValueError(f"{', '.join(removed)}: {_REMOVED_KEYS[removed[0]]}")
         return _refuse_renamed(data, _RENAMED_KEYS, "")
 
     repo: Path
@@ -154,8 +162,6 @@ class AiStewardConfig(BaseModel):
     max_tokens_propose_goal: int = 4096  # PROPOSE GOAL phase token budget — classification + proposal
     max_tokens_escalate: int = 2048  # ESCALATE phase token budget — focused failure diagnosis
     escalate_streak: int = 3  # auto-ESCALATE after N consecutive failures (0 disables)
-    input_cost_per_million_tokens: float = 1.00   # $/1M input tokens; default matches claude-haiku-4-5
-    output_cost_per_million_tokens: float = 5.00  # $/1M output tokens; default matches claude-haiku-4-5
     learn_interval: int = 5  # auto-trigger LEARN every N successful cycles (0 disables)
     learn_trail_budget_chars: int = 50000  # character budget for audit-trail.md in LEARN context
     learning_budget_chars: int = 5000  # character budget for generated/trail-markers.md in EXAMINE orient context (tail-first)

@@ -149,12 +149,6 @@ max_tokens_escalate: 2048   # ESCALATE: focused failure diagnosis (smaller budge
 
 escalate_streak: 3          # auto-ESCALATE after N consecutive failures (0 disables)
 
-# Per-token cost rates for budget_usd enforcement (dollars per 1 million tokens).
-# Default matches claude-haiku-4-5 pricing. Update for your model.
-# See https://www.anthropic.com/pricing for current rates.
-input_cost_per_million_tokens: 1.00
-output_cost_per_million_tokens: 5.00
-
 learning_budget_chars: 5000        # chars of generated/trail-markers.md delivered to EXAMINE (tail-first; 500 was ~1 marker)
 learning_head_budget_chars: 2000     # chars of learning.md arc-claims head delivered to EXAMINE
 learning_rules_budget_chars: 3000    # chars of the "Active operational rules" section delivered to EXAMINE

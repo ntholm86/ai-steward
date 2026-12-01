@@ -21,36 +21,26 @@ from pathlib import Path
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.memory import write_trail_entry
-from ai_steward.pricing import FALLBACK_PRICING, MODEL_PRICING, cost_per_token
+from ai_steward.pricing import cost_per_token
 from ai_steward.pipeline._types import Finding, Redesign, Silence
 
 logger = logging.getLogger(__name__)
 
-_MODEL_PRICING = MODEL_PRICING
-_FALLBACK_PRICING = FALLBACK_PRICING
+def estimate_cycle_cost(config: AiStewardConfig, finding: Finding) -> float:
+    """Estimated USD of one cycle's EXAMINE, ACT and REFLECT calls, each at its own model's price.
 
-
-def _model_cost_per_token(model: str) -> tuple[float, float]:
-    """Estimated (input, output) USD per token; unknown models use the haiku baseline."""
-    return cost_per_token(model)
-
-
-def _estimate_cycle_cost(config: AiStewardConfig, finding: Finding) -> float:
-    """Estimate total cycle cost using model-appropriate pricing.
-
-    Covers all three LLM phases: EXAMINE, ACT, and REFLECT.
-    REFLECT uses models.analyze (same model as EXAMINE).
+    An estimate for the trail and the CLI; the spend guard enforces the limit separately.
     """
-    examine_in, examine_out = _model_cost_per_token(config.models.analyze)
-    impl_in, impl_out = _model_cost_per_token(config.models.act)
-    return (
-        finding.input_tokens * examine_in
-        + finding.output_tokens * examine_out
-        + finding.act_input_tokens * impl_in
-        + finding.act_output_tokens * impl_out
-        + finding.reflect_input_tokens * examine_in   # REFLECT uses models.analyze
-        + finding.reflect_output_tokens * examine_out
+    phases = (
+        (config.models.analyze, finding.input_tokens, finding.output_tokens),
+        (config.models.act, finding.act_input_tokens, finding.act_output_tokens),
+        (config.models.reflect or config.models.analyze, finding.reflect_input_tokens, finding.reflect_output_tokens),
     )
+    total = 0.0
+    for model, tokens_in, tokens_out in phases:
+        rate_in, rate_out = cost_per_token(model)
+        total += tokens_in * rate_in + tokens_out * rate_out
+    return total
 
 
 def record(
@@ -74,7 +64,7 @@ def record(
     Returns:
         The trail entry string that was appended.
     """
-    cycle_cost_usd = _estimate_cycle_cost(config, finding)
+    cycle_cost_usd = estimate_cycle_cost(config, finding)
     entry = _build_entry(finding, diff, aep_session_paths, cycle_cost_usd=cycle_cost_usd)
     write_trail_entry(
         repo, entry, _trail_slug(finding), authority=_authority(finding), evidence=tuple(aep_session_paths or ())

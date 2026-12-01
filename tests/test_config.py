@@ -84,6 +84,7 @@ def test_lenses_known_custom_no_warning(tmp_path: Path) -> None:
     [
         ({"reorient_interval": 0}, "reorient_interval was renamed to learn_interval"),
         ({"harness": {}}, "harness was renamed to aep"),
+        ({"input_cost_per_million_tokens": 1.0}, "prices come from the per-model table"),
         ({"models": {"analyze": "x", "propose": "x", "implement": "x", "verify": "x", "judge": "x"}},
          "models.implement was renamed to models.act"),
         ({"scope": {"allowd": ["src/**"]}}, "allowd"),

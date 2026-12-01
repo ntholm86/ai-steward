@@ -24,6 +24,7 @@ from ai_steward.config import AiStewardConfig
 from ai_steward.aep import BudgetExceeded, anthropic_client
 from ai_steward.pipeline import _prompts
 from ai_steward.pipeline._types import Finding
+from ai_steward.pipeline._utils import ask
 
 if TYPE_CHECKING:
     import anthropic
@@ -122,22 +123,10 @@ def reflect(
     )
 
     try:
-        message = client.messages.create(
-            model=config.models.reflect or config.models.analyze,
-            max_tokens=config.max_tokens_reflect,
-            system=_build_reflect_system_prompt(config.reflect_lenses),
-            messages=[{"role": "user", "content": user_content}],
+        text, _in_tok, _out_tok = ask(
+            client, model=config.models.reflect or config.models.analyze, max_tokens=config.max_tokens_reflect,
+            system=_build_reflect_system_prompt(config.reflect_lenses), user=user_content,
         )
-        try:
-            _in_tok = int(message.usage.input_tokens)
-            _out_tok = int(message.usage.output_tokens)
-        except (AttributeError, TypeError, ValueError):
-            _in_tok = 0
-            _out_tok = 0
-        block = message.content[0] if message.content else None
-        if block is None:
-            return "", _in_tok, _out_tok
-        text = getattr(block, "text", "") or ""
         return text.strip(), _in_tok, _out_tok
     except BudgetExceeded:
         raise  # a refused call is a stop, not an optional-phase failure

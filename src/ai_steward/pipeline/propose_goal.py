@@ -27,9 +27,9 @@ from typing import TYPE_CHECKING
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.aep import anthropic_client
-from ai_steward.memory import acm_dir, read_trail, trail_exists, trail_location
+from ai_steward.memory import acm_dir
 from ai_steward.pipeline import _prompts
-from ai_steward.pipeline._utils import _load_current_learning, _load_goal, _load_learning
+from ai_steward.pipeline._utils import _load_current_learning, _load_goal, _load_learning, ask, markdown_block, trail_tail
 
 if TYPE_CHECKING:
     import anthropic
@@ -40,41 +40,10 @@ _RECENT_TRAIL_BUDGET = 15000  # chars of recent trail entries delivered to PROPO
 
 
 def _load_recent_trail(repo: Path, budget_chars: int = _RECENT_TRAIL_BUDGET) -> str:
-    """Load the most recent entries of the audit trail.
-
-    Takes the tail of the trail — the most recent entries are most relevant
-    for understanding the convergence pattern.
-    """
-    if not trail_exists(repo):
-        return f"[No audit-trail.md found (checked {trail_location(repo)})]"
-    content = read_trail(repo)
-    if len(content) > budget_chars:
-        return f"[truncated to last {budget_chars} chars]\n\n" + content[-budget_chars:]
-    return content
+    """The most recent trail entries: they show the convergence pattern."""
+    return trail_tail(repo, budget_chars)
 
 
-def _extract_proposal_content(response_text: str) -> str:
-    """Extract the proposal content from the model's response.
-
-    The model is instructed to return only markdown in a code fence.
-    Extract it; fall back to raw response if no fence found.
-    """
-    if "```markdown" in response_text:
-        start = response_text.find("```markdown") + len("```markdown")
-        end = response_text.find("```", start)
-        if end > start:
-            return response_text[start:end].strip()
-
-    if "```" in response_text:
-        start = response_text.find("```") + 3
-        newline = response_text.find("\n", start)
-        if newline > start:
-            start = newline + 1
-        end = response_text.find("```", start)
-        if end > start:
-            return response_text[start:end].strip()
-
-    return response_text.strip()
 
 
 def propose_goal(
@@ -101,8 +70,8 @@ def propose_goal(
         client = anthropic_client(config.aep)
 
     goal = _load_goal(repo, config.goal_budget_chars)
-    learning = _load_current_learning(repo)
-    learning = _load_learning(repo)
+    current_learning = _load_current_learning(repo)
+    markers = _load_learning(repo)
     recent_trail = _load_recent_trail(repo)
     today = date.today().isoformat()
 
@@ -114,13 +83,13 @@ def propose_goal(
 
 ## Current learning.md
 
-{learning}
+{current_learning}
 
 ---
 
 ## Learning surface (pre-extracted [!REALIZATION]/[!REVERSAL] markers)
 
-{learning}
+{markers}
 
 ---
 
@@ -137,20 +106,11 @@ Target name: {repo.name}
 
     logger.debug("PROPOSE GOAL user content length: %d chars", len(user_content))
 
-    model = config.models.learn or config.models.analyze
-    message = client.messages.create(
-        model=model,
-        max_tokens=config.max_tokens_propose_goal,
-        system=_prompts.PROPOSE_GOAL_SYSTEM,
-        messages=[{"role": "user", "content": user_content}],
+    response_text, input_tokens, output_tokens = ask(
+        client, model=config.models.learn or config.models.analyze, max_tokens=config.max_tokens_propose_goal,
+        system=_prompts.PROPOSE_GOAL_SYSTEM, user=user_content,
     )
-
-    block = message.content[0] if message.content else None
-    response_text = getattr(block, "text", "") or "" if block else ""
-    proposal_content = _extract_proposal_content(response_text)
-
-    input_tokens = getattr(message.usage, "input_tokens", 0)
-    output_tokens = getattr(message.usage, "output_tokens", 0)
+    proposal_content = markdown_block(response_text)
 
     logger.info(
         "PROPOSE GOAL complete: %d in / %d out tokens", input_tokens, output_tokens

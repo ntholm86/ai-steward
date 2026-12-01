@@ -8,9 +8,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from ai_steward.config import AiStewardConfig, AepConfig, ModelAssignment, ScopeConfig
+from ai_steward.pipeline._utils import markdown_block
 from ai_steward.pipeline._utils import _load_current_learning, _load_goal, _load_learning
 from ai_steward.pipeline.learn import (
-    _extract_learning_content,
     _load_audit_trail,
     learn,
     write_learning,
@@ -184,7 +184,7 @@ Content here.
 ```
 
 That's the output."""
-        result = _extract_learning_content(response)
+        result = markdown_block(response)
         assert result.startswith("# learning.md")
         assert "Content here" in result
         assert "That's the output" not in result
@@ -195,12 +195,12 @@ That's the output."""
 
 Content here.
 ```"""
-        result = _extract_learning_content(response)
+        result = markdown_block(response)
         assert "Content here" in result
 
     def test_returns_raw_when_no_fence(self) -> None:
         response = "# learning.md — test\n\nContent here."
-        result = _extract_learning_content(response)
+        result = markdown_block(response)
         assert result == response
 
 

@@ -11,11 +11,9 @@ from ai_steward.config import AiStewardConfig, ModelAssignment
 from ai_steward.pipeline import Finding
 from ai_steward.pipeline.record import record
 
-from ai_steward.pipeline.record import (
-    _FALLBACK_PRICING,
-    _MODEL_PRICING,
-    _model_cost_per_token,
-)
+from ai_steward.pricing import FALLBACK_PRICING as _FALLBACK_PRICING
+from ai_steward.pricing import MODEL_PRICING as _MODEL_PRICING
+from ai_steward.pricing import cost_per_token as _model_cost_per_token
 
 # ---------------------------------------------------------------------------
 # Helpers

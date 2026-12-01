@@ -213,6 +213,7 @@ from datetime import datetime, timezone
 
 from ai_steward.grant import Grant
 from conftest import write_grant
+from ai_steward.pricing import cost_per_token
 
 _FINDING = Finding(
     file="f.py",
@@ -507,9 +508,9 @@ def test_cycle_cost_nonzero_for_proposed(tmp_path: Path, monkeypatch: pytest.Mon
     result = run(tmp_path, config)
 
     assert result.status == "proposed"
-    # total_in = 1000 + 800 + 400 = 2200; total_out = 200 + 300 + 100 = 600
-    # cost = 2200 * 1.00/1e6 + 600 * 5.00/1e6 = 0.0022 + 0.003 = 0.0052
-    expected = 2200 * 1.00 / 1_000_000 + 600 * 5.00 / 1_000_000
+    # every phase at its own model's price (all haiku here): 2200 in, 600 out
+    rate_in, rate_out = cost_per_token(config.models.analyze)
+    expected = 2200 * rate_in + 600 * rate_out
     assert abs(result.cycle_cost_usd - expected) < 1e-9
 
 # ---------------------------------------------------------------------------

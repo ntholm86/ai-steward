@@ -25,7 +25,7 @@ from ai_steward.aep import anthropic_client
 from ai_steward.memory import acm_dir, resolve_scope
 from ai_steward.pipeline import _prompts
 from ai_steward.pipeline._types import Finding, Outcome, Redesign, Rejected, Silence
-from ai_steward.pipeline._utils import _truncate_goal
+from ai_steward.pipeline._utils import _truncate_goal, ask
 
 if TYPE_CHECKING:
     import anthropic
@@ -56,9 +56,11 @@ _LENS_INSTRUCTIONS: dict[str, str] = {
         "on hot paths."
     ),
     "waste": (
-        "When examining in Step 2, also apply a waste lens: identify dead code, "
-        "abstractions with a single consumer, validation that can never fire, or "
-        "documentation that restates the obvious without adding meaning."
+        "When examining in Step 2, also apply a waste and duplication lens: identify dead code, "
+        "abstractions with a single consumer, validation that can never fire, documentation "
+        "that restates the obvious, and the same logic or rule in several places. Prefer the one "
+        "change that removes several of these at once. Propose a removal only when every check "
+        "or test it touches still holds afterwards."
     ),
 }
 
@@ -431,32 +433,11 @@ def examine(
     )
     user_content = "\n\n---\n\n".join(parts)
 
-    message = client.messages.create(
-        model=config.models.analyze,
-        max_tokens=config.max_tokens_examine,
-        system=_build_system_prompt(config.lenses),
-        messages=[
-            {
-                "role": "user",
-                "content": user_content,
-            }
-        ],
+    text, _in_tok, _out_tok = ask(
+        client, model=config.models.analyze, max_tokens=config.max_tokens_examine,
+        system=_build_system_prompt(config.lenses), user=user_content,
     )
-
-    # Capture token usage before extracting text
-    try:
-        _in_tok = int(message.usage.input_tokens)
-        _out_tok = int(message.usage.output_tokens)
-    except (AttributeError, TypeError, ValueError):
-        _in_tok = 0
-        _out_tok = 0
-
-    # Extract text from response
-    text = ""
-    for block in message.content:
-        if hasattr(block, "text"):
-            text = block.text.strip()
-            break
+    text = text.strip()
 
     data = _extract_json(text)
     if data is None:

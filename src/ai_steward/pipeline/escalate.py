@@ -28,9 +28,9 @@ from typing import TYPE_CHECKING
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.aep import anthropic_client
-from ai_steward.memory import acm_dir, read_trail, trail_exists, trail_location
+from ai_steward.memory import acm_dir
 from ai_steward.pipeline import _prompts
-from ai_steward.pipeline._utils import _load_goal
+from ai_steward.pipeline._utils import _load_goal, ask, markdown_block, trail_tail
 
 if TYPE_CHECKING:
     import anthropic
@@ -41,41 +41,10 @@ _FAILURE_TRAIL_BUDGET = 8000  # chars — smaller than PROPOSE GOAL; failure mes
 
 
 def _load_failure_context(repo: Path, budget_chars: int = _FAILURE_TRAIL_BUDGET) -> str:
-    """Load recent trail entries focused on the failure pattern.
-
-    Takes the tail of the audit trail — the failure streak is in recent history.
-    Smaller budget than PROPOSE GOAL: failure messages are dense, not long.
-    """
-    if not trail_exists(repo):
-        return f"[No audit-trail.md found (checked {trail_location(repo)})]"
-    content = read_trail(repo)
-    if len(content) > budget_chars:
-        return f"[truncated to last {budget_chars} chars]\n\n" + content[-budget_chars:]
-    return content
+    """The most recent trail entries: the failure streak is in recent history."""
+    return trail_tail(repo, budget_chars)
 
 
-def _extract_report_content(response_text: str) -> str:
-    """Extract the report content from the model's response.
-
-    The model is instructed to return only markdown in a code fence.
-    Extract it; fall back to raw response if no fence found.
-    """
-    if "```markdown" in response_text:
-        start = response_text.find("```markdown") + len("```markdown")
-        end = response_text.find("```", start)
-        if end > start:
-            return response_text[start:end].strip()
-
-    if "```" in response_text:
-        start = response_text.find("```") + 3
-        newline = response_text.find("\n", start)
-        if newline > start:
-            start = newline + 1
-        end = response_text.find("```", start)
-        if end > start:
-            return response_text[start:end].strip()
-
-    return response_text.strip()
 
 
 def escalate(
@@ -125,17 +94,11 @@ Today is {today}. Trigger: {trigger}.
 Classify the failure pattern and produce an escalation report for the operator.
 """
 
-    model = config.models.learn or config.models.analyze
-    response = client.messages.create(
-        model=model,
-        max_tokens=config.max_tokens_escalate,
-        system=_prompts.ESCALATE_SYSTEM,
-        messages=[{"role": "user", "content": user_content}],
+    raw, in_tok, out_tok = ask(
+        client, model=config.models.learn or config.models.analyze, max_tokens=config.max_tokens_escalate,
+        system=_prompts.ESCALATE_SYSTEM, user=user_content,
     )
-    in_tok = response.usage.input_tokens
-    out_tok = response.usage.output_tokens
-    raw = "".join(getattr(block, "text", "") for block in response.content)
-    report_content = _extract_report_content(raw)
+    report_content = markdown_block(raw)
     return report_content, in_tok, out_tok
 
 
