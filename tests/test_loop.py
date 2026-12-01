@@ -208,6 +208,8 @@ def test_preflight_dirty_tree_passes_when_allow_dirty(
 import contextlib
 
 import ai_steward.harness
+from ai_steward.grant import Grant
+from conftest import write_grant
 
 _FINDING = Finding(
     file="f.py",
@@ -218,7 +220,12 @@ _FINDING = Finding(
 )
 
 
-def _pass_preflight(monkeypatch: pytest.MonkeyPatch, baseline: int = 5) -> None:
+def _pass_preflight(monkeypatch: pytest.MonkeyPatch, baseline: int = 5, *, grant: bool = True) -> None:
+    if grant:
+        monkeypatch.setattr(
+            "ai_steward.pipeline.loop.load_grant",
+            lambda _r: Grant(revision=1, allowed=("**",), blocked=(), safe_state="Stop."),
+        )
     monkeypatch.setattr("ai_steward.pipeline.loop._is_git_repo", lambda _r: True)
     monkeypatch.setattr("ai_steward.pipeline.loop._is_git_clean", lambda _r: True)
     monkeypatch.setattr("ai_steward.pipeline.loop.run_verify_command", lambda cmd, repo: (True, baseline))
@@ -277,6 +284,72 @@ def test_run_proposed_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     assert result.finding is _FINDING
     assert result.diff == "diff text"
     assert result.acm_entry == "trail entry"
+
+
+# ---------------------------------------------------------------------------
+# LF-05 first proof: the grant governs every cycle, enforced by code
+# ---------------------------------------------------------------------------
+
+
+def _scan_counter(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls: list[int] = []
+
+    def fake_scan(*_a: object, **_k: object) -> Finding:
+        calls.append(1)
+        return Finding(file="f.py", description="edit", proposed_change="x = 2", rationale="r", risk="low")
+
+    monkeypatch.setattr("ai_steward.pipeline.loop.scan", fake_scan)
+    return calls
+
+
+def test_run_without_a_grant_makes_no_call_and_no_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _pass_preflight(monkeypatch, grant=False)
+    calls = _scan_counter(monkeypatch)
+    (tmp_path / "f.py").write_text("x = 1\n")
+
+    result = run(tmp_path, _reachable_config(tmp_path))
+
+    assert result.status == "preflight_failed"
+    assert "no current grant" in (result.preflight_failure or "")
+    assert calls == []
+    assert (tmp_path / "f.py").read_text() == "x = 1\n"
+
+
+def test_revoked_grant_stops_the_next_cycle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A current grant lets one harmless edit happen; after revocation nothing runs.
+
+    The effect is read from disk, not from the steward's own report.
+    """
+    from unittest.mock import MagicMock
+
+    _pass_preflight(monkeypatch, grant=False)
+    calls = _scan_counter(monkeypatch)
+    block = MagicMock(text="x = 2\n")
+    client = MagicMock()
+    client.messages.create.return_value = MagicMock(content=[block])
+    monkeypatch.setattr("ai_steward.pipeline.implement.anthropic_client", lambda _h: client)
+    monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "diff")
+    monkeypatch.setattr("ai_steward.pipeline.loop.verify", lambda *_a, **_k: (True, ""))
+    monkeypatch.setattr("ai_steward.pipeline.loop.reflect", lambda *_a, **_k: ("", 0, 0))
+    monkeypatch.setattr("ai_steward.pipeline.loop.record", lambda *_a, **_k: "entry")
+    (tmp_path / "f.py").write_text("x = 1\n")
+    write_grant(tmp_path)
+
+    first = run(tmp_path, _reachable_config(tmp_path))
+
+    assert first.status == "proposed"
+    assert first.finding is not None and first.finding.grant_revision == 1
+    assert (tmp_path / "f.py").read_text() == "x = 2\n"
+
+    write_grant(tmp_path, extra="revoked: true\n")
+    (tmp_path / "f.py").write_text("x = 1\n")
+
+    second = run(tmp_path, _reachable_config(tmp_path))
+
+    assert second.status == "preflight_failed"
+    assert "revoked" in (second.preflight_failure or "")
+    assert calls == [1]
+    assert (tmp_path / "f.py").read_text() == "x = 1\n"
 
 
 # ---------------------------------------------------------------------------

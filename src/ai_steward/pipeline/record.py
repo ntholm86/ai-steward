@@ -155,6 +155,7 @@ def _build_entry(
             else ""
         )
         + f"**File:** `{finding.file}`  \n"
+        f"**Authority:** grant revision {finding.grant_revision if finding.grant_revision is not None else 'unknown'}  \n"
         f"**Tokens:** "
         f"SCAN {finding.input_tokens}/{finding.output_tokens} "
         f"\u2014 IMPL {finding.impl_input_tokens}/{finding.impl_output_tokens} "

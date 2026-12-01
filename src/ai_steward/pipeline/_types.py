@@ -30,6 +30,7 @@ class Finding:
     reflection: str = ""
     reflect_input_tokens: int = 0
     reflect_output_tokens: int = 0
+    grant_revision: int | None = None  # the principal's grant revision that authorized this cycle
 
 
 @dataclass

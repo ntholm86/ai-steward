@@ -15,13 +15,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
-from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ai_steward.config import AiStewardConfig
+from ai_steward.grant import path_matches
 from ai_steward.harness import anthropic_client
 from ai_steward.memory import acm_dir, resolve_scope
 from ai_steward.pipeline import _prompts
@@ -333,39 +332,7 @@ def _is_binary(path: Path, byte_limit: int = _BINARY_HEURISTIC_BYTES) -> bool:
         return True  # unreadable — treat as binary
 
 
-def _path_glob_matches(path: Path, pattern: str) -> bool:
-    """Match a repository-relative path against a full glob on Python 3.12.
-
-    ``Path.full_match`` is not available until Python 3.13, while ai-steward
-    declares Python 3.12 support. This component-wise matcher preserves the
-    recursive semantics needed by scope patterns such as ``src/**/*.py``.
-    """
-    path_parts = tuple(os.path.normcase(part) for part in path.parts)
-    pattern_parts = tuple(
-        os.path.normcase(part)
-        for part in pattern.replace("\\", "/").strip("/").split("/")
-        if part
-    )
-
-    def match(path_index: int, pattern_index: int) -> bool:
-        if pattern_index == len(pattern_parts):
-            return path_index == len(path_parts)
-
-        component = pattern_parts[pattern_index]
-        if component == "**":
-            return (
-                match(path_index, pattern_index + 1)
-                or path_index < len(path_parts)
-                and match(path_index + 1, pattern_index)
-            )
-
-        return (
-            path_index < len(path_parts)
-            and fnmatchcase(path_parts[path_index], component)
-            and match(path_index + 1, pattern_index + 1)
-        )
-
-    return match(0, 0)
+_path_glob_matches = path_matches
 
 
 def _collect_files(repo: Path, config: AiStewardConfig) -> dict[str, str]:

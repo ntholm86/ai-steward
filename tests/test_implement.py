@@ -13,6 +13,7 @@ from anthropic import AnthropicError
 from ai_steward.config import AiStewardConfig, ModelAssignment
 from ai_steward.pipeline import Finding
 from ai_steward.pipeline.implement import implement
+from conftest import write_grant
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -28,6 +29,7 @@ _V1_MODELS = ModelAssignment(
 
 
 def _make_config(tmp_path: Path) -> AiStewardConfig:
+    write_grant(tmp_path)
     return AiStewardConfig(repo=tmp_path, models=_V1_MODELS)
 
 
@@ -148,3 +150,41 @@ def test_implement_returns_false_for_non_utf8_file(tmp_path: Path) -> None:
     assert ok is False
     assert "UTF-8" in reason
     assert size == 0
+
+
+# ---------------------------------------------------------------------------
+# The write boundary: the grant is re-read just before the file changes
+# ---------------------------------------------------------------------------
+
+
+def test_implement_refuses_a_file_outside_the_grant(tmp_path: Path) -> None:
+    original = "import os\nimport sys\n\nx = 1\n"
+    (tmp_path / "utils.py").write_text(original)
+    config = _make_config(tmp_path)
+    write_grant(tmp_path, allowed='["src/**"]')
+
+    ok, reason, *_ = implement(tmp_path, config, _make_finding(), client=_mock_client("x = 2\n"))
+
+    assert ok is False
+    assert "outside" in reason
+    assert (tmp_path / "utils.py").read_text() == original
+
+
+def test_implement_honors_revocation_made_while_the_model_works(tmp_path: Path) -> None:
+    original = "import os\nimport sys\n\nx = 1\n"
+    (tmp_path / "utils.py").write_text(original)
+    config = _make_config(tmp_path)
+    client = _mock_client("x = 2\n")
+    reply = client.messages.create.return_value
+
+    def revoke_then_reply(**_kwargs: object) -> MagicMock:
+        write_grant(tmp_path, extra="revoked: true\n")
+        return reply
+
+    client.messages.create.side_effect = revoke_then_reply
+
+    ok, reason, *_ = implement(tmp_path, config, _make_finding(), client=client)
+
+    assert ok is False
+    assert "revoked" in reason
+    assert (tmp_path / "utils.py").read_text() == original

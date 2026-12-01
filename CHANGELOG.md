@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Adds the grant: the steward's authority, confirmed by the principal as one
+  `ai-steward-grant` block in the goal. No cycle runs without a current grant;
+  a revoked grant stops the next cycle; the grant is re-read at the write
+  boundary, so a revocation during a cycle is honored before any file changes.
+  The steward can never change its own memory or configuration. Each trail
+  entry records the grant revision that authorized it. (EAOM LF-05 first proof.)
+
 ## v0.1.0 - 2026-11-28
 
 First public release of AI Steward.

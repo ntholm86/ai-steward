@@ -11,6 +11,7 @@ import yaml
 from pydantic import ValidationError
 
 from ai_steward.config import AiStewardConfig
+from ai_steward.grant import GrantError, load_grant
 from ai_steward.harness import harness_session, is_reachable
 from ai_steward.memory import (
     MemoryResolutionError,
@@ -203,6 +204,19 @@ The agent reads this before every improvement cycle.*
 ## Constraints
 
 <!-- Anything the agent must not touch or trade off against. -->
+
+## Grant
+
+The steward acts only inside this grant, and runs no cycle without it.
+To confirm it, edit the fields and change the fence tag from `yaml` to
+`ai-steward-grant`. To revoke it, set `revoked: true` or remove the block.
+
+```yaml
+revision: 1
+allowed: ["src/**", "tests/**"]   # what the steward may change
+blocked: []                        # always refused, even if allowed
+safe_state: Stop before the next change; finished work stays on the review branch.
+```
 """
 
 
@@ -273,6 +287,16 @@ def doctor(repo: str) -> None:
             not template_left,
             "the goal is still the untouched template — write what you "
             "want the codebase to become; SCAN reasons from this text",
+        ))
+
+    try:
+        grant = load_grant(repo_path)
+        checks.append((f"grant current (revision {grant.revision})", True, ""))
+    except GrantError as exc:
+        checks.append((
+            "grant current",
+            False,
+            f"{exc}; confirm the ai-steward-grant block in the goal — no cycle runs without it",
         ))
 
     checks.append((

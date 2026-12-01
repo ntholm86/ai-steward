@@ -15,3 +15,19 @@ def _isolated_memory_registry(tmp_path_factory: pytest.TempPathFactory, monkeypa
     missing = tmp_path_factory.mktemp("acm-registry") / "no-such-memories-file"
     monkeypatch.setenv("ACM_MEMORIES_FILE", str(missing))
     memory.clear_cache()
+
+
+def write_grant(repo: Path, *, allowed: str = '["**"]', extra: str = "") -> Path:
+    """Write a legacy ``.acm/goal.md`` whose current section holds a confirmed grant."""
+    goal = repo / ".acm" / "goal.md"
+    goal.parent.mkdir(parents=True, exist_ok=True)
+    goal.write_text(
+        "# Goal\n\n<!-- current-goal: complete -->\nImprove it.\n\n"
+        "```ai-steward-grant\n"
+        f"revision: 1\nallowed: {allowed}\n"
+        "safe_state: Stop before the next change.\n"
+        f"{extra}"
+        "```\n<!-- goal-history -->\n",
+        encoding="utf-8",
+    )
+    return goal

@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 from ai_steward.config import AiStewardConfig
+from ai_steward.grant import GrantError, load_grant
 from ai_steward.harness import harness_session, is_reachable
 from ai_steward.memory import resolve_scope
 from ai_steward.pipeline._types import Finding, LoopResult
@@ -293,7 +294,21 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
 
     PRE-FLIGHT → SCAN → IMPLEMENT → VERIFY → RECORD
     Stops before release: the staged change waits for operator review.
+    No cycle runs without a current grant from the principal's goal; the
+    refusal happens before any LLM call and changes nothing.
     """
+    try:
+        grant = load_grant(repo)
+    except GrantError as exc:
+        reason = f"no current grant: {exc}"
+        return LoopResult(
+            status="preflight_failed",
+            finding=None,
+            diff=None,
+            acm_entry=f"PRE-FLIGHT FAILED: {reason}",
+            preflight_failure=reason,
+        )
+
     passed, reason, baseline_count = preflight(repo, config)
     if not passed:
         return LoopResult(
@@ -313,6 +328,7 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
                 diff=None,
                 acm_entry="SCAN: no actionable improvement found",
             )
+        finding.grant_revision = grant.revision
 
         ok, reason, original_size, impl_in_tok, impl_out_tok = implement(repo, config, finding)
         finding.impl_input_tokens = impl_in_tok

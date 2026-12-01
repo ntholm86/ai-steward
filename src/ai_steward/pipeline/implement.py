@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from anthropic import AnthropicError
 
 from ai_steward.config import AiStewardConfig
+from ai_steward.grant import GrantError, load_grant
 from ai_steward.harness import anthropic_client
 from ai_steward.pipeline import _prompts
 from ai_steward.pipeline._types import Finding
@@ -121,6 +122,21 @@ def implement(
     # Ensure the file ends with a newline — models sometimes strip it.
     if not new_content.endswith("\n"):
         new_content += "\n"
+
+    # The write boundary: re-read the grant now, so a revocation or narrowing
+    # made while the model was working is honored before anything changes.
+    try:
+        grant = load_grant(repo)
+    except GrantError as exc:
+        return False, f"refused by grant: {exc}", 0, _in_tok, _out_tok
+    if not grant.permits(repo, finding.file):
+        return (
+            False,
+            f"refused by grant revision {grant.revision}: {finding.file} is outside it",
+            0,
+            _in_tok,
+            _out_tok,
+        )
 
     try:
         target.write_text(new_content, encoding="utf-8")

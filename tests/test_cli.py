@@ -348,6 +348,8 @@ def test_doctor_detects_untouched_template_goal(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "untouched template" in result.output
+    # init's example grant is unconfirmed until the principal retags it
+    assert "[FAIL] grant current" in result.output
 
 
 def test_doctor_passes_when_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -368,7 +370,9 @@ def test_doctor_passes_when_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     runner.invoke(main, ["init", str(tmp_path)])
     # Operator writes a real goal (removes the template markers)
     (tmp_path / ".acm" / "goal.md").write_text(
-        "# Goal\n\nImprove type safety across the codebase.\n", encoding="utf-8"
+        "# Goal\n\nImprove type safety across the codebase.\n\n"
+        "```ai-steward-grant\nrevision: 2\nallowed: [\"**\"]\nsafe_state: Stop.\n```\n",
+        encoding="utf-8",
     )
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     with patch("ai_steward.cli.is_reachable", return_value=True), \
@@ -378,6 +382,7 @@ def test_doctor_passes_when_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert result.exit_code == 0, result.output
     assert "All checks pass" in result.output
     assert "baseline verify green (42 tests)" in result.output
+    assert "grant current (revision 2)" in result.output
 
 
 def test_doctor_covers_every_preflight_gate() -> None:
@@ -396,3 +401,5 @@ def test_doctor_covers_every_preflight_gate() -> None:
     for gate in ("_is_git_installed", "_is_git_repo", "is_reachable", "run_verify_command"):
         assert gate in preflight_src, f"test assumption broken: {gate} left preflight()"
         assert gate in doctor_src, f"doctor missing coverage for preflight gate: {gate}"
+    assert "load_grant" in inspect.getsource(loop.run), "run() no longer checks the grant"
+    assert "load_grant" in doctor_src, "doctor missing coverage for the grant gate"
