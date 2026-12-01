@@ -364,6 +364,52 @@ def test_run_loop_batches_proposals_on_review_branch(tmp_path: Path) -> None:
     assert count == "2"
 
 
+@pytest.mark.parametrize(("second", "ending"), [
+    ("nothing_found", "Convergence"),
+    ("budget_exhausted", "Budget limit reached"),
+])
+def test_recorded_cycles_do_not_block_the_next_cycle(tmp_path: Path, second: str, ending: str) -> None:
+    """A record in an in-repo trail is committed to the review branch, so the clean-tree
+    gate lets the next cycle run, and a budget stop does not leave it on the base branch."""
+    import subprocess as sp
+
+    from ai_steward.pipeline.loop import _is_git_clean
+
+    def git(*args: str) -> sp.CompletedProcess:
+        return sp.run(["git", *args], cwd=tmp_path, capture_output=True, text=True)
+
+    git("init", "-b", "main")
+    git("config", "user.email", "test@test.com")
+    git("config", "user.name", "Test")
+    (tmp_path / ".acm").mkdir()
+    (tmp_path / ".acm" / "audit-trail.md").write_text("# trail\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", "seed")
+    (tmp_path / ".ai-steward.yaml").write_text(_MINIMAL_CONFIG, encoding="utf-8")
+
+    statuses = iter(["nothing_found", second])
+
+    def silence(*_a: object, **_k: object) -> LoopResult:
+        if not _is_git_clean(tmp_path):
+            return LoopResult(status="preflight_failed", finding=None, diff=None, acm_entry="",
+                              preflight_failure="working tree has uncommitted changes")
+        with (tmp_path / ".acm" / "audit-trail.md").open("a", encoding="utf-8") as fh:
+            fh.write("silence\n")
+        return LoopResult(status=next(statuses), finding=None, diff=None, acm_entry="recorded")
+
+    with patch("ai_steward.cli.pipeline_run", side_effect=silence), \
+         patch("ai_steward.cli.propose_goal_phase", return_value=("proposal", 1, 1)), \
+         patch("ai_steward.cli.write_goal_proposal", return_value=tmp_path / "p.md"):
+        result = CliRunner().invoke(main, ["run-loop", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert ending in result.output
+    assert git("symbolic-ref", "--short", "HEAD").stdout.strip() == "main"
+    assert _is_git_clean(tmp_path)
+    review = git("branch", "--list", "ai-steward/review/*").stdout.strip().lstrip("* ")
+    assert git("rev-list", "--count", f"main..{review}").stdout.strip() == "2"
+
+
 def test_doctor_reports_all_failures_with_remediation(tmp_path: Path) -> None:
     """A bare directory fails the setup checks in one pass, each with a fix."""
     runner = CliRunner()

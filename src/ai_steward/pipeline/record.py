@@ -76,11 +76,8 @@ def record(
     """
     cycle_cost_usd = _estimate_cycle_cost(config, finding)
     entry = _build_entry(finding, diff, harness_session_paths, cycle_cost_usd=cycle_cost_usd)
-    authority = (
-        f"grant revision {finding.grant_revision}" if finding.grant_revision is not None else "unresolved"
-    )
     write_trail_entry(
-        repo, entry, _trail_slug(finding), authority=authority, evidence=tuple(harness_session_paths or ())
+        repo, entry, _trail_slug(finding), authority=_authority(finding), evidence=tuple(harness_session_paths or ())
     )
     _stage_file(repo, finding.file)
     return entry
@@ -141,6 +138,7 @@ def _build_entry(
             if finding.reflection
             else ""
         )
+        + (f"**Completes:** `{finding.checkpoint}`  \n" if finding.checkpoint else "")
         + f"**File:** `{finding.file}`  \n"
         f"**Authority:** grant revision {finding.grant_revision if finding.grant_revision is not None else 'unknown'}  \n"
         f"**Tokens:** "
@@ -180,6 +178,42 @@ def record_examination(
         )
     authority = f"grant revision {grant_revision}" if grant_revision is not None else "unresolved"
     write_trail_entry(repo, entry, slug, authority=authority, evidence=tuple(harness_session_paths or ()))
+    return entry
+
+
+def _authority(finding: Finding) -> str:
+    return f"grant revision {finding.grant_revision}" if finding.grant_revision is not None else "unresolved"
+
+
+def record_checkpoint(repo: Path, finding: Finding) -> str:
+    """Write the steward's account before ACT; returns the name later records cite.
+
+    A crash, refusal or failed check after this point still leaves the intent and
+    the prediction in memory.
+    """
+    heading = f"{date.today().isoformat()} \u2014 ai-steward checkpoint: {finding.description}"
+    entry = (
+        f"\n---\n\n## {heading}\n\n"
+        f"**Intent:** {finding.rationale}\n\n"
+        f"**[!DECISION]** {finding.proposed_change or finding.description}\n\n"
+        f"**Prediction:** {finding.prediction or 'not stated'}\n\n"
+        f"**Risk:** {finding.risk}\n\n"
+        f"**File:** `{finding.file}`\n\n"
+        "*Written before ACT. A completion or a stop record follows; if neither does, the cycle was interrupted.*\n"
+    )
+    target = write_trail_entry(repo, entry, f"{_trail_slug(finding)}-checkpoint", authority=_authority(finding))
+    return target.stem if target.parent.name == "records" else heading
+
+
+def record_stop(repo: Path, finding: Finding, status: str, reason: str) -> str:
+    """Close a checkpoint whose cycle stopped before staging a change."""
+    entry = (
+        f"\n---\n\n## {date.today().isoformat()} \u2014 ai-steward stopped: {finding.description}\n\n"
+        f"**Stopped** ({status}): {reason}\n\n"
+        f"**Completes:** `{finding.checkpoint}`\n\n"
+        "*No change staged; the safe state holds.*\n"
+    )
+    write_trail_entry(repo, entry, f"{_trail_slug(finding)}-stopped", authority=_authority(finding))
     return entry
 
 

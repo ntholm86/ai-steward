@@ -24,6 +24,7 @@ from ai_steward.pipeline import run as pipeline_run
 from ai_steward.pipeline._utils import run_verify_command
 from ai_steward.pipeline.loop import (
     _commit_proposal,
+    _commit_trail,
     _current_branch,
     _is_git_installed,
     _is_git_repo,
@@ -556,6 +557,11 @@ def run_loop(repo: str) -> None:
                 click.echo(f"\nCycle {cycle}/{config.max_iterations}")
                 result = pipeline_run(repo_path, config)
 
+                if review_branch is not None and result.status in (
+                    "nothing_found", "redesign_proposed", "act_failed", "verify_failed", "budget_exhausted"
+                ):
+                    # Keep the tree clean for the next cycle: the record joins the review batch.
+                    _commit_trail(repo_path, cycle, result.status)
                 if result.status == "budget_exhausted":
                     raise BudgetExceeded(result.acm_entry)
                 if result.status == "preflight_failed":

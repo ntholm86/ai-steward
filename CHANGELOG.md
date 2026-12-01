@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **The account comes before the act.** Before ACT, the steward writes a
+  checkpoint record: intent, decision, prediction, risk and file. The final
+  record names the checkpoint it completes; a cycle that stops after it (ACT
+  failed, VERIFY failed, budget) writes a stop record that cites it and gives
+  the reason. A checkpoint with neither means the cycle was interrupted.
+
+- **Fix: in-repo trail records no longer stall `run-loop`.** A silence,
+  redesign or stop record left the tracked `.acm` trail modified, so the next
+  cycle's clean-tree gate refused to start and two silences could never
+  converge. With a review branch active, these records are committed to it.
+
 - **EXAMINE says what it found, and silence must be earned.** EXAMINE now
   returns exactly one outcome: a finding; a bounded silence (the bar used, the
   surfaces read and what was not tested), which is recorded in the trail and

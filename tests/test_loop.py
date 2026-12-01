@@ -301,6 +301,44 @@ def test_run_act_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert result.finding is _FINDING
 
 
+def test_the_account_is_written_before_act_and_a_stop_closes_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import dataclasses
+
+    _pass_preflight(monkeypatch)
+    finding = dataclasses.replace(_FINDING, prediction="one fewer import")
+    trail = tmp_path / ".acm" / "audit-trail.md"
+
+    def act_sees_checkpoint(*_a: object, **_k: object) -> tuple[bool, str, int, int, int]:
+        assert "**Prediction:** one fewer import" in trail.read_text(encoding="utf-8")
+        return False, "model returned empty content", 0, 0, 0
+
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: finding)
+    monkeypatch.setattr("ai_steward.pipeline.loop.act", act_sees_checkpoint)
+
+    assert run(tmp_path, _reachable_config(tmp_path)).status == "act_failed"
+    text = trail.read_text(encoding="utf-8")
+    assert "ai-steward checkpoint: Remove unused import" in text
+    assert "**Stopped** (act_failed): model returned empty content" in text
+    assert f"**Completes:** `{finding.checkpoint}`" in text
+
+
+def test_the_final_record_completes_the_checkpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import dataclasses
+
+    _pass_preflight(monkeypatch)
+    finding = dataclasses.replace(_FINDING)
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: finding)
+    monkeypatch.setattr("ai_steward.pipeline.loop.act", lambda *_a, **_k: (True, "", 100, 0, 0))
+    monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "diff text")
+    monkeypatch.setattr("ai_steward.pipeline.loop.verify", lambda *_a, **_k: (True, ""))
+    monkeypatch.setattr("ai_steward.pipeline.loop.reflect", lambda *_a, **_k: ("reflection", 0, 0))
+
+    result = run(tmp_path, _reachable_config(tmp_path))
+
+    assert result.status == "proposed"
+    assert finding.checkpoint and f"**Completes:** `{finding.checkpoint}`" in result.acm_entry
+
+
 def test_run_verify_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _pass_preflight(monkeypatch)
     monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: _FINDING)

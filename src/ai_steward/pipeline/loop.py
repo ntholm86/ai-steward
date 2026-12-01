@@ -22,7 +22,7 @@ from ai_steward.memory import resolve_scope
 from ai_steward.pipeline._types import Finding, LoopResult, Rejected, Silence
 from ai_steward.pipeline._utils import run_verify_command
 from ai_steward.pipeline.act import act
-from ai_steward.pipeline.record import record, record_examination
+from ai_steward.pipeline.record import record, record_checkpoint, record_examination, record_stop
 from ai_steward.pipeline.reflect import reflect
 from ai_steward.pipeline.examine import examine
 from ai_steward.pipeline.verify import verify
@@ -200,6 +200,30 @@ def _commit_proposal(repo: Path, finding: "Finding", cycle: int) -> bool:
     return commit.returncode == 0
 
 
+def _commit_trail(repo: Path, cycle: int, status: str) -> bool:
+    """Commit the in-repo trail a cycle wrote without proposing a change.
+
+    A silence, redesign or stop record otherwise leaves the trail modified and the
+    next cycle's clean-tree gate refuses to start. A bound repo's trail lives in
+    the memory repository, so there is nothing to commit here.
+    Returns True when a commit was made.
+    """
+    if resolve_scope(repo).bound or not (repo / ".acm").is_dir():
+        return False
+    subprocess.run(["git", "add", "--", ".acm"], cwd=repo, capture_output=True, text=True)
+    staged = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=repo, capture_output=True)
+    if staged.returncode == 0:
+        return False
+    commit = subprocess.run(
+        ["git", "commit", "-m", f"ai-steward cycle {cycle}: {status} recorded\n\nEvidence: .acm/audit-trail.md"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        env={**os.environ, **_REVIEW_AUTHOR_ENV},
+    )
+    return commit.returncode == 0
+
+
 def _switch_back(repo: Path, branch: str) -> bool:
     """Return to the base branch, leaving review commits on the review branch."""
     result = subprocess.run(
@@ -323,6 +347,7 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
     # A model call refused for budget stops the cycle; a change already written
     # is rolled back, so the safe state holds no half-finished work.
     written: Path | None = None
+    finding: Finding | None = None
     try:
         with harness_session(repo, config.harness) as harness_ctx:
             outcome = examine(repo, config)
@@ -345,11 +370,13 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
                 )
             finding = outcome
             finding.grant_revision = grant.revision
+            finding.checkpoint = record_checkpoint(repo, finding)
 
             ok, reason, original_size, act_in_tok, act_out_tok = act(repo, config, finding)
             finding.act_input_tokens = act_in_tok
             finding.act_output_tokens = act_out_tok
             if not ok:
+                record_stop(repo, finding, "act_failed", reason)
                 return LoopResult(
                     status="act_failed",
                     finding=finding,
@@ -363,6 +390,7 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
             written = changed_file
             ok, reason = verify(repo, config, changed_file, original_size, baseline_count)
             if not ok:
+                record_stop(repo, finding, "verify_failed", reason)
                 return LoopResult(
                     status="verify_failed",
                     finding=finding,
@@ -380,6 +408,8 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
     except BudgetExceeded as exc:
         if written is not None:
             rollback_file(repo, written)
+        if finding is not None and finding.checkpoint:
+            record_stop(repo, finding, "budget_exhausted", str(exc))
         return LoopResult(
             status="budget_exhausted",
             finding=None,
