@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import subprocess
 from datetime import datetime, timezone
@@ -227,9 +228,9 @@ def test_bound_record_creates_new_file_with_header(bound: tuple[Path, Path, Path
     lines = content.splitlines()
     assert lines[0].startswith("## ")
     assert lines[1] == f"- record: {target.stem}"
-    assert lines[2].startswith("- time: ") and lines[2].endswith("Z") and "." in lines[2]
-    assert lines[3] == "- scope: repository"
-    assert lines[4].startswith("- agent: ai-steward (autonomous engine")
+    assert re.fullmatch(r"- time: \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", lines[3])  # ISO 8601
+    assert "- scope: repositories/x" in lines
+    assert any(line.startswith("- agent: ai-steward (autonomous engine") for line in lines)
     assert not content.startswith("\n---")
     assert "**[!DECISION]**" in content
 
@@ -252,7 +253,7 @@ def test_bound_record_never_overwrites(bound: tuple[Path, Path, Path], monkeypat
     assert second.name == "20260102T030405Z-ai-steward-same-2.md"
     assert third.name == "20260102T030405Z-ai-steward-same-3.md"
     assert "## one" in first.read_text(encoding="utf-8")
-    assert "- time: 2026-01-02T03.04.05Z" in second.read_text(encoding="utf-8")
+    assert "- time: 2026-01-02T03:04:05Z" in second.read_text(encoding="utf-8")
     assert len(list((scope_dir / "records").iterdir())) == 3
 
 
@@ -267,6 +268,35 @@ def test_record_in_bound_mode_writes_record_file(bound: tuple[Path, Path, Path])
     record(repo, AiStewardConfig(repo=repo, models=models), _finding(), diff="")
     assert len(list((scope_dir / "records").glob("*.md"))) == 1
     assert not (repo / ".acm").exists()
+
+
+def test_bound_record_carries_the_acm_envelope(bound: tuple[Path, Path, Path]) -> None:
+    """ACM SPEC R-16: every attribution and policy field present; unknowns marked, never omitted."""
+    from ai_steward.config import AiStewardConfig, ModelAssignment
+
+    repo, _, scope_dir = bound
+    (scope_dir / "goal.md").write_text("# Goal\n", encoding="utf-8")
+    models = ModelAssignment(analyze="m", propose="m", implement="m", verify="m", judge="m")
+    finding = _finding()
+    finding.grant_revision = 4
+    ledger = str(scope_dir / "evidence" / "01KZSESSION.jsonl")
+    record(repo, AiStewardConfig(repo=repo, models=models), finding, diff="", harness_session_paths=[ledger])
+
+    text = next((scope_dir / "records").glob("*.md")).read_text(encoding="utf-8")
+    fields = dict(re.findall(r"^- ([a-z-]+): (.*)$", text, re.M))
+    for name in ("record", "format", "time", "scope", "repository", "mandate", "agent", "authority", "session",
+                 "sensitivity-or-data-class", "retention-state", "retention-policy-revision",
+                 "training-use-policy", "provenance", "source-or-derivation", "conflict-state",
+                 "projection-state", "submission-state", "acceptance-receipt",
+                 "independent-evidence-state", "independent-evidence-receipt"):
+        assert name in fields, name
+    assert fields["format"] == "1"
+    assert fields["authority"] == "grant revision 4"
+    assert fields["session"] == "01KZSESSION"
+    assert fields["mandate"].startswith("sha256:")
+    assert fields["sensitivity-or-data-class"] == "unresolved"
+    assert fields["independent-evidence-state"] == "active"
+    assert fields["independent-evidence-receipt"] == ledger
 
 
 def test_trail_slug_is_bounded_and_clean() -> None:

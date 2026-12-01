@@ -76,7 +76,12 @@ def record(
     """
     cycle_cost_usd = _estimate_cycle_cost(config, finding)
     entry = _build_entry(finding, diff, harness_session_paths, cycle_cost_usd=cycle_cost_usd)
-    _append_to_trail(repo, entry, _trail_slug(finding))
+    authority = (
+        f"grant revision {finding.grant_revision}" if finding.grant_revision is not None else "unresolved"
+    )
+    write_trail_entry(
+        repo, entry, _trail_slug(finding), authority=authority, evidence=tuple(harness_session_paths or ())
+    )
     _stage_file(repo, finding.file)
     return entry
 
@@ -153,10 +158,6 @@ def _trail_slug(finding: Finding) -> str:
     """Slug for a bound-mode record file name: ``ai-steward-`` + the finding description."""
     description = re.sub(r"[^a-z0-9]+", "-", finding.description.lower()).strip("-")[:40].strip("-")
     return f"ai-steward-{description}" if description else "ai-steward"
-
-
-def _append_to_trail(repo: Path, entry: str, slug: str = "ai-steward") -> None:
-    write_trail_entry(repo, entry, slug)
 
 
 def _stage_file(repo: Path, rel_path: str) -> None:

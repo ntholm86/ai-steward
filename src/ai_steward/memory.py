@@ -16,6 +16,7 @@ never runs git against the memory repository.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -192,14 +193,70 @@ def _clean_slug(slug: str) -> str:
     return re.sub(r"-+", "-", re.sub(r"[^a-z0-9]+", "-", slug.lower())).strip("-") or "record"
 
 
-def _record_content(entry: str, stem: str, moment: datetime) -> str:
+# ACM R-16 policy and state fields a steward cannot resolve itself: marked, never omitted.
+_STATE_FIELDS = (
+    ("sensitivity-or-data-class", "unresolved"),
+    ("retention-state", "unresolved"),
+    ("retention-policy-revision", "unresolved"),
+    ("training-use-policy", "unresolved"),
+    ("provenance", "agent-self-report"),
+    ("source-or-derivation", "source"),
+    ("conflict-state", "unknown"),
+    ("projection-state", "unavailable"),
+    ("submission-state", "local-create"),
+    ("acceptance-receipt", "unknown/unavailable"),
+)
+
+
+def _head(repo: Path) -> str:
+    try:
+        result = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else "unknown"
+
+
+def _mandate(scope: MemoryScope) -> str:
+    """sha256 of the narrowest governing goal.md, as ACS records it; 'unresolved' when there is none."""
+    folder = scope.dir.resolve()
+    top = scope.memory_root.resolve() if scope.memory_root else folder
+    while True:
+        goal = folder / "goal.md"
+        if goal.is_file():
+            return "sha256:" + hashlib.sha256(goal.read_bytes()).hexdigest()[:12]
+        if folder == top or top not in folder.parents:
+            return "unresolved"
+        folder = folder.parent
+
+
+def _record_content(
+    entry: str,
+    stem: str,
+    moment: datetime,
+    repo: Path,
+    scope: MemoryScope,
+    authority: str,
+    evidence: tuple[str, ...],
+) -> str:
+    """The entry with the ACM record envelope (SPEC R-16) after its heading."""
     body = entry.removeprefix("\n---\n\n").lstrip("\n")
-    header = (
-        f"- record: {stem}\n"
-        f"- time: {moment.strftime('%Y-%m-%dT%H.%M.%SZ')}\n"
-        "- scope: repository\n"
-        f"- agent: {_AGENT_LINE}\n"
-    )
+    root = scope.memory_root.resolve() if scope.memory_root else scope.dir.resolve()
+    session = Path(evidence[0]).stem if evidence else "unresolved"
+    lines = [
+        f"- record: {stem}",
+        "- format: 1",
+        f"- time: {moment.strftime('%Y-%m-%dT%H:%M:%SZ')}",
+        f"- scope: {scope.dir.resolve().relative_to(root).as_posix()}",
+        f"- repository: {scope.dir.name} @ {_head(repo)}",
+        f"- mandate: {_mandate(scope)}",
+        f"- agent: {_AGENT_LINE}",
+        f"- authority: {authority}",
+        f"- session: {session}",
+        *(f"- {name}: {value}" for name, value in _STATE_FIELDS),
+        f"- independent-evidence-state: {'active' if evidence else 'none'}",
+        f"- independent-evidence-receipt: {', '.join(evidence) if evidence else 'none'}",
+    ]
+    header = "\n".join(lines) + "\n"
     lines = body.split("\n")
     for index, line in enumerate(lines):
         if line.startswith("## "):
@@ -207,7 +264,14 @@ def _record_content(entry: str, stem: str, moment: datetime) -> str:
     return header + "\n" + body
 
 
-def write_trail_entry(repo: Path, entry: str, slug: str) -> Path:
+def write_trail_entry(
+    repo: Path,
+    entry: str,
+    slug: str,
+    *,
+    authority: str = "unresolved",
+    evidence: tuple[str, ...] = (),
+) -> Path:
     """Add one trail entry; returns the file written to.
 
     Legacy: append to ``.acm/audit-trail.md``. Bound: create a new
@@ -231,7 +295,7 @@ def write_trail_entry(repo: Path, entry: str, slug: str) -> Path:
         target = records / f"{stem}.md"
         try:
             with target.open("x", encoding="utf-8", newline="\n") as fh:
-                fh.write(_record_content(entry, stem, moment))
+                fh.write(_record_content(entry, stem, moment, repo, scope, authority, evidence))
         except FileExistsError:
             attempt += 1
             continue
