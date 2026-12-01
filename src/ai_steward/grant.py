@@ -15,16 +15,22 @@ the goal has ``<!-- current-goal: complete -->`` / ``<!-- goal-history -->``)::
 The steward reads the grant but never writes it. Anything the grant does not
 permit is refused by code, not by instruction: no grant, a revoked grant, a
 grant without a safe state, an expired grant, or an unknown field means no
-cycle runs. Expiry is checked on every read, against a clock that never runs
-backwards within the process.
+cycle runs. Expiry is checked on every read, against trusted time: the local
+clock can only make a grant expire earlier, never revive it, even across a
+restart (see ``now``).
 """
 
 from __future__ import annotations
 
+import email.utils
+import http.client
 import os
 import re
+import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -45,24 +51,55 @@ class GrantError(RuntimeError):
     """No current grant can be established; the steward must not act."""
 
 
+# The service the steward already depends on; its authenticated Date header is a clock
+# this machine cannot set.
+TIME_SOURCE = "https://api.anthropic.com"
+
+
 def _clock() -> datetime:
     return datetime.now(timezone.utc)
 
 
-_latest_seen: datetime | None = None
+def _server_time() -> datetime:
+    """The time stated by ``TIME_SOURCE`` over HTTPS; any failure means no trusted time."""
+    request = urllib.request.Request(TIME_SOURCE, method="HEAD")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            stated = response.headers.get("Date")
+    except urllib.error.HTTPError as exc:  # any status still carries the server's Date
+        stated = exc.headers.get("Date")
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        raise GrantError(f"no trusted time: {TIME_SOURCE} could not be reached ({exc})") from exc
+    try:
+        return email.utils.parsedate_to_datetime(stated).astimezone(timezone.utc)
+    except (TypeError, ValueError) as exc:
+        raise GrantError(f"no trusted time: {TIME_SOURCE} gave no usable Date header") from exc
+
+
+_anchor: tuple[datetime, float, datetime] | None = None  # (trusted time, monotonic, local clock) at reading
+_DRIFT_SECONDS = 5.0
 
 
 def now() -> datetime:
-    """The current UTC time, never earlier than a time already seen in this process.
+    """Trusted UTC time: the later of the local clock and the anchored server time.
 
-    Turning the system clock back cannot revive an expired grant.
+    The anchor is read from ``TIME_SOURCE`` once per process and advanced by the
+    monotonic clock, which changes to the system clock do not move. When the
+    local and monotonic clocks disagree about the time since the anchor (the
+    clock was changed, or the machine slept, which some monotonic clocks do not
+    count), the anchor is read again. So a clock turned back, before or after a
+    restart, cannot revive an expired grant; a clock ahead only ends a grant
+    early. Without the anchor there is no grant.
     """
-    global _latest_seen
-    current = _clock()
-    if _latest_seen is not None and current < _latest_seen:
-        current = _latest_seen
-    _latest_seen = current
-    return current
+    global _anchor
+    local = _clock()
+    if _anchor is not None:
+        stated, at, local_at = _anchor
+        elapsed = time.monotonic() - at
+        if abs((local - local_at).total_seconds() - elapsed) <= _DRIFT_SECONDS:
+            return max(local, stated + timedelta(seconds=elapsed))
+    _anchor = (_server_time(), time.monotonic(), local)
+    return max(local, _anchor[0])
 
 
 def _expiry(value: object) -> datetime:

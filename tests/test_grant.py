@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from ai_steward.grant import GrantError, load_grant, parse_grant
+from ai_steward.grant import _server_time as _real_server_time  # before the test helper replaces it
 from conftest import write_grant
 
 
@@ -147,7 +148,6 @@ def test_an_expired_grant_grants_nothing(monkeypatch: pytest.MonkeyPatch) -> Non
     import ai_steward.grant as grant_module
 
     body = _NO_EXPIRY + "expires: 2030-06-01T12:00:00+02:00\n"
-    monkeypatch.setattr(grant_module, "_latest_seen", None)
     monkeypatch.setattr(grant_module, "_clock", lambda: datetime(2030, 6, 1, 9, 59, tzinfo=timezone.utc))
     assert parse_grant(_goal(body)).expires == datetime(2030, 6, 1, 10, 0, tzinfo=timezone.utc)
     monkeypatch.setattr(grant_module, "_clock", lambda: datetime(2030, 6, 1, 10, 0, tzinfo=timezone.utc))
@@ -159,10 +159,88 @@ def test_turning_the_clock_back_does_not_revive_an_expired_grant(monkeypatch: py
     import ai_steward.grant as grant_module
 
     body = _NO_EXPIRY + "expires: 2030-06-01T00:00:00Z\n"
-    monkeypatch.setattr(grant_module, "_latest_seen", None)
+    monkeypatch.setattr(grant_module, "_server_time", lambda: datetime(2030, 6, 2, tzinfo=timezone.utc))
     monkeypatch.setattr(grant_module, "_clock", lambda: datetime(2030, 6, 2, tzinfo=timezone.utc))
     with pytest.raises(GrantError, match="expired"):
         parse_grant(_goal(body))
     monkeypatch.setattr(grant_module, "_clock", lambda: datetime(2030, 5, 1, tzinfo=timezone.utc))
     with pytest.raises(GrantError, match="expired"):
         parse_grant(_goal(body))
+
+
+def test_a_restart_with_the_clock_turned_back_does_not_revive_an_expired_grant(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fresh process reads the time from the server; the local clock cannot make it earlier."""
+    import ai_steward.grant as grant_module
+
+    body = _NO_EXPIRY + "expires: 2030-06-01T00:00:00Z\n"
+    monkeypatch.setattr(grant_module, "_anchor", None)  # a new process
+    monkeypatch.setattr(grant_module, "_clock", lambda: datetime(2030, 5, 1, tzinfo=timezone.utc))
+    monkeypatch.setattr(grant_module, "_server_time", lambda: datetime(2030, 6, 2, tzinfo=timezone.utc))
+    with pytest.raises(GrantError, match="expired"):
+        parse_grant(_goal(body))
+
+
+def test_a_jump_in_the_local_clock_reads_the_server_time_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A sleep the monotonic clock did not count, or a changed clock, re-reads trusted time."""
+    import ai_steward.grant as grant_module
+
+    reads: list[int] = []
+
+    def server() -> datetime:
+        reads.append(1)
+        return datetime(2030, 6, 2, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(grant_module, "_anchor", None)
+    monkeypatch.setattr(grant_module, "_server_time", server)
+    monkeypatch.setattr(grant_module, "_clock", lambda: datetime(2030, 5, 31, tzinfo=timezone.utc))
+    grant_module.now()
+    grant_module.now()
+    assert len(reads) == 1  # steady clocks: one read per process
+    monkeypatch.setattr(grant_module, "_clock", lambda: datetime(2030, 5, 1, tzinfo=timezone.utc))
+    assert grant_module.now() == datetime(2030, 6, 2, tzinfo=timezone.utc)
+    assert len(reads) == 2
+
+
+def test_no_trusted_time_means_no_grant(monkeypatch: pytest.MonkeyPatch) -> None:
+    import ai_steward.grant as grant_module
+
+    def unreachable() -> datetime:
+        raise GrantError("no trusted time: unreachable")
+
+    monkeypatch.setattr(grant_module, "_anchor", None)
+    monkeypatch.setattr(grant_module, "_server_time", unreachable)
+    with pytest.raises(GrantError, match="no trusted time"):
+        parse_grant(_goal(_NO_EXPIRY + "expires: 2999-01-01T00:00:00Z\n"))
+
+
+def test_the_server_date_header_is_read_even_from_an_error_reply(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import urllib.error
+    from email.message import Message
+
+    import ai_steward.grant as grant_module
+
+    headers = Message()
+    headers["Date"] = "Mon, 02 Jun 2031 08:00:00 GMT"
+
+    def refuse(*_a: object, **_k: object) -> None:
+        raise urllib.error.HTTPError(grant_module.TIME_SOURCE, 404, "Not Found", headers, io.BytesIO())
+
+    monkeypatch.setattr(grant_module.urllib.request, "urlopen", refuse)
+    assert _real_server_time() == datetime(2031, 6, 2, 8, 0, tzinfo=timezone.utc)
+
+    def offline(*_a: object, **_k: object) -> None:
+        raise urllib.error.URLError("offline")
+
+    monkeypatch.setattr(grant_module.urllib.request, "urlopen", offline)
+    with pytest.raises(GrantError, match="no trusted time"):
+        _real_server_time()
+
+    import http.client
+
+    def malformed(*_a: object, **_k: object) -> None:
+        raise http.client.LineTooLong("header line")
+
+    monkeypatch.setattr(grant_module.urllib.request, "urlopen", malformed)
+    with pytest.raises(GrantError, match="no trusted time"):
+        _real_server_time()

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Grant expiry uses trusted time.** A grant's expiry was checked against a
+  clock that could not run backwards within one process, so a restart with
+  the system clock turned back revived an expired grant. Now the time is the
+  later of the local clock and an anchor read over HTTPS from the `Date` of
+  the model provider the steward already uses (`grant.TIME_SOURCE`), advanced
+  by the monotonic clock and read again when the local and monotonic clocks
+  disagree (a changed clock, or a sleep some monotonic clocks do not count).
+  If that time cannot be read, there is no grant. A fast local clock only
+  ends a grant early.
+
 - **One goal-marker reader; the context loaders no longer misread the goal.**
   The loaders that give EXAMINE, LEARN and PROPOSE GOAL the current goal
   found the markers anywhere in the text, so a goal that names the markers

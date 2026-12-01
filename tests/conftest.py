@@ -15,7 +15,8 @@ def _isolated_memory_registry(tmp_path_factory: pytest.TempPathFactory, monkeypa
     missing = tmp_path_factory.mktemp("acm-registry") / "no-such-memories-file"
     monkeypatch.setenv("ACM_MEMORIES_FILE", str(missing))
     memory.clear_cache()
-    monkeypatch.setattr(grant, "_latest_seen", None)  # no clock high-water mark leaks between tests
+    monkeypatch.setattr(grant, "_anchor", None)  # each test starts like a fresh process
+    monkeypatch.setattr(grant, "_server_time", lambda: grant._clock())  # no network; the server agrees with the clock
 
 
 def write_grant(repo: Path, *, allowed: str = '["**"]', budget: str = "5.0", extra: str = "") -> Path:
