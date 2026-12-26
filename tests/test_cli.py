@@ -320,6 +320,13 @@ def test_run_loop_batches_proposals_on_review_branch(tmp_path: Path) -> None:
     git("config", "user.email", "test@test.com")
     git("config", "user.name", "Test")
     (tmp_path / "seed.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / ".acm").mkdir()
+    (tmp_path / ".acm" / "goal.md").write_text(
+        "<!-- current-goal: complete -->\n```ai-steward-grant\n"
+        "revision: 1\nallowed: ['**/*']\nbudget_usd: 1.0\n"
+        "expires: 2999-01-01T00:00:00Z\nsafe_state: stop\n```\n<!-- goal-history -->\n",
+        encoding="utf-8",
+    )
     git("add", "-A")
     git("commit", "-m", "seed")
     (tmp_path / ".ai-steward.yaml").write_text(_MINIMAL_CONFIG, encoding="utf-8")
@@ -383,6 +390,12 @@ def test_recorded_cycles_do_not_block_the_next_cycle(tmp_path: Path, second: str
     git("config", "user.name", "Test")
     (tmp_path / ".acm").mkdir()
     (tmp_path / ".acm" / "audit-trail.md").write_text("# trail\n", encoding="utf-8")
+    (tmp_path / ".acm" / "goal.md").write_text(
+        "<!-- current-goal: complete -->\n```ai-steward-grant\n"
+        "revision: 1\nallowed: ['**/*']\nbudget_usd: 1.0\n"
+        "expires: 2999-01-01T00:00:00Z\nsafe_state: stop\n```\n<!-- goal-history -->\n",
+        encoding="utf-8",
+    )
     git("add", "-A")
     git("commit", "-m", "seed")
     (tmp_path / ".ai-steward.yaml").write_text(_MINIMAL_CONFIG, encoding="utf-8")

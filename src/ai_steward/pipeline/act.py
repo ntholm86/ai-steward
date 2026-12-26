@@ -57,9 +57,11 @@ def act(
     target = repo / finding.file
     if not target.exists():
         return False, f"target file not found: {finding.file}", 0, 0, 0
+    if target.is_symlink():
+        return False, f"refused: target file is a symlink: {finding.file}", 0, 0, 0
 
     # Pre-read authority & rollback boundary: refuse out-of-grant (including symlink
-    # escapes) and untracked files BEFORE reading contents or spending LLM budget.
+    # escapes) and untracked/dirty files BEFORE reading contents or spending LLM budget.
     try:
         pre_grant = load_grant(repo)
     except GrantError as exc:
@@ -82,6 +84,14 @@ def act(
         )
         if tracked.returncode != 0:
             return False, f"refused: target file is not tracked by git: {finding.file}", 0, 0, 0
+        dirty = subprocess.run(
+            ["git", "diff", "--quiet", "HEAD", "--", finding.file],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+        )
+        if dirty.returncode != 0:
+            return False, f"refused: target file has uncommitted changes: {finding.file}", 0, 0, 0
 
     try:
         original_bytes = target.read_bytes()

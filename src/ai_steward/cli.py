@@ -505,6 +505,13 @@ def run_loop(repo: str) -> None:
     base_branch: str | None = None
     review_branch: str | None = None
     if config.review_branch and not config.allow_dirty and _is_git_repo(repo_path):
+        # Check the grant BEFORE mutating git state (creating a review branch).
+        from ai_steward.grant import GrantError, load_grant
+        try:
+            load_grant(repo_path)
+        except GrantError as exc:
+            click.echo(f"PREFLIGHT FAILED: no current grant: {exc}", err=True)
+            sys.exit(1)
         base_branch = _current_branch(repo_path)
         if base_branch is not None:
             review_branch = _start_review_branch(repo_path, base_branch)
@@ -598,6 +605,8 @@ def run_loop(repo: str) -> None:
                                     repo_path, config, trigger="auto"
                                 )
                             write_learning(repo_path, content, trigger="auto")
+                            if review_branch is not None:
+                                _commit_trail(repo_path, cycle, "learn")
                             click.echo(f"LEARN complete ({in_tok} in / {out_tok} out)")
                 elif result.status == "nothing_found":
                     nothing_found_streak += 1
@@ -615,6 +624,8 @@ def run_loop(repo: str) -> None:
                                     repo_path, config, trigger=f"nothing_found_streak_{nothing_found_streak}"
                                 )
                             proposal_path = write_goal_proposal(repo_path, proposal)
+                            if review_branch is not None:
+                                _commit_trail(repo_path, cycle, "propose_goal")
                             click.echo(
                                 f"PROPOSE GOAL complete ({g_in_tok} in / {g_out_tok} out)\n"
                                 f"  Proposal: {proposal_path}\n"
@@ -648,6 +659,8 @@ def run_loop(repo: str) -> None:
                                     current_error=result.acm_entry,
                                 )
                             report_path = write_escalate_report(repo_path, report)
+                            if review_branch is not None:
+                                _commit_trail(repo_path, cycle, "escalate")
                             click.echo(
                                 f"ESCALATE complete ({e_in_tok} in / {e_out_tok} out)\n"
                                 f"  Report: {report_path}\n"

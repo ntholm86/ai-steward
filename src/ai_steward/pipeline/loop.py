@@ -219,7 +219,13 @@ def _commit_trail(repo: Path, cycle: int, status: str) -> bool:
     """
     if resolve_scope(repo).bound or not (repo / ".acm").is_dir():
         return False
-    for rel in (".acm/audit-trail.md", ".acm/evidence"):
+    for rel in (
+        ".acm/audit-trail.md",
+        ".acm/evidence",
+        ".acm/learning.md",
+        ".acm/goal_proposal.md",
+        ".acm/escalate_report.md",
+    ):
         if (repo / rel).exists():
             subprocess.run(["git", "add", "--", rel], cwd=repo, capture_output=True, text=True)
     staged = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=repo, capture_output=True)
@@ -441,6 +447,27 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
         )
 
     assert finding is not None
+    # Final pre-staging authority check: catch any revocation or goal.md edit
+    # that arrived during REFLECT before recording or staging the proposal.
+    try:
+        stage_grant = load_grant(repo)
+        if grant.goal_sha256 and stage_grant.goal_sha256 != grant.goal_sha256:
+            raise GrantError("goal.md changed before staging; refusing to stage")
+        if not stage_grant.permits(repo, finding.file):
+            raise GrantError(f"grant revision {stage_grant.revision} no longer permits {finding.file}")
+    except GrantError as exc:
+        if written is not None:
+            rollback_file(repo, written)
+        record_stop(repo, finding, "verify_failed", f"refused before staging: {exc}", aep_session_paths=aep_session_paths)
+        return LoopResult(
+            status="verify_failed",
+            finding=finding,
+            diff=diff,
+            acm_entry=f"VERIFY FAILED: refused before staging: {exc}",
+            aep_session_paths=aep_session_paths,
+            cycle_cost_usd=estimate_cycle_cost(config, finding),
+        )
+
     acm_entry = record(repo, config, finding, diff, aep_session_paths=aep_session_paths)
 
     return LoopResult(

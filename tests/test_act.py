@@ -254,3 +254,23 @@ def test_act_refuses_out_of_grant_and_untracked_file_before_llm_call(tmp_path: P
     assert "not tracked by git" in reason2
     assert in_tok2 == 0 and out_tok2 == 0
     client.messages.create.assert_not_called()
+
+    # 3. Tracked file with uncommitted edits is refused BEFORE calling the LLM.
+    subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "T"], cwd=tmp_path, check=True)
+    (tmp_path / "dirty.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "dirty.py"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "add dirty"], cwd=tmp_path, check=True)
+    (tmp_path / "dirty.py").write_text("x = 2\n", encoding="utf-8")
+    dirty_finding = Finding(
+        file="dirty.py",
+        description="edit dirty",
+        proposed_change="edit",
+        rationale="test",
+        risk="low",
+    )
+    ok3, reason3, _, in_tok3, out_tok3 = act(tmp_path, config, dirty_finding, client=client)
+    assert ok3 is False
+    assert "uncommitted changes" in reason3
+    assert in_tok3 == 0 and out_tok3 == 0
+    client.messages.create.assert_not_called()
