@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Fetch ACM reference-layout examples
+        run: git clone --depth 1 https://github.com/ntholm86/agent-context-memory ../agent-context-memory
       - name: Install and validate
         run: |
           pip install -e ".[dev]" build

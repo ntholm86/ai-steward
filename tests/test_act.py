@@ -214,3 +214,43 @@ def test_act_refuses_the_write_when_the_grant_expires_during_the_model_call(
     assert ok is False
     assert "expired" in reason
     assert (tmp_path / "utils.py").read_text() == original
+
+
+def test_act_refuses_out_of_grant_and_untracked_file_before_llm_call(tmp_path: Path) -> None:
+    import subprocess
+    from ai_steward.pipeline._types import Finding
+
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / "untracked.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "blocked.py").write_text("y = 1\n", encoding="utf-8")
+    config = _make_config(tmp_path)
+    client = _mock_client("should not be called\n")
+
+    # 1. Out-of-grant target is refused BEFORE calling the LLM.
+    out_finding = Finding(
+        file=".ai-steward.yaml",
+        description="touch config",
+        proposed_change="edit",
+        rationale="test",
+        risk="low",
+    )
+    (tmp_path / ".ai-steward.yaml").write_text("a: 1\n", encoding="utf-8")
+    ok, reason, _, in_tok, out_tok = act(tmp_path, config, out_finding, client=client)
+    assert ok is False
+    assert "outside it" in reason
+    assert in_tok == 0 and out_tok == 0
+    client.messages.create.assert_not_called()
+
+    # 2. Untracked file in a git repo is refused BEFORE calling the LLM.
+    untracked_finding = Finding(
+        file="untracked.py",
+        description="edit untracked",
+        proposed_change="edit",
+        rationale="test",
+        risk="low",
+    )
+    ok2, reason2, _, in_tok2, out_tok2 = act(tmp_path, config, untracked_finding, client=client)
+    assert ok2 is False
+    assert "not tracked by git" in reason2
+    assert in_tok2 == 0 and out_tok2 == 0
+    client.messages.create.assert_not_called()

@@ -14,12 +14,13 @@ import logging
 import os
 import subprocess
 from pathlib import Path
+from typing import Literal
 
 from ai_steward.config import AiStewardConfig
 from ai_steward.grant import GrantError, load_grant
 from ai_steward.aep import BudgetExceeded, aep_session, is_reachable
 from ai_steward.memory import resolve_scope
-from ai_steward.pipeline._types import Finding, LoopResult, Rejected, Silence
+from ai_steward.pipeline._types import Finding, LoopResult, Redesign, Rejected, Silence
 from ai_steward.pipeline._utils import run_verify_command
 from ai_steward.pipeline.act import act
 from ai_steward.pipeline.record import (
@@ -173,12 +174,14 @@ def _commit_proposal(repo: Path, finding: "Finding", cycle: int) -> bool:
     if add.returncode != 0:
         return False
     if not scope.bound and (repo / ".acm").is_dir():
-        subprocess.run(
-            ["git", "add", "--", ".acm"],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-        )
+        for rel in (".acm/audit-trail.md", ".acm/evidence"):
+            if (repo / rel).exists():
+                subprocess.run(
+                    ["git", "add", "--", rel],
+                    cwd=repo,
+                    capture_output=True,
+                    text=True,
+                )
     if scope.bound:
         evidence = (
             f"Evidence: {scope.dir} in the shared memory repository "
@@ -216,7 +219,9 @@ def _commit_trail(repo: Path, cycle: int, status: str) -> bool:
     """
     if resolve_scope(repo).bound or not (repo / ".acm").is_dir():
         return False
-    subprocess.run(["git", "add", "--", ".acm"], cwd=repo, capture_output=True, text=True)
+    for rel in (".acm/audit-trail.md", ".acm/evidence"):
+        if (repo / rel).exists():
+            subprocess.run(["git", "add", "--", rel], cwd=repo, capture_output=True, text=True)
     staged = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=repo, capture_output=True)
     if staged.returncode == 0:
         return False
@@ -330,82 +335,112 @@ def run(repo: Path, config: AiStewardConfig) -> LoopResult:
     # is rolled back, so the safe state holds no half-finished work.
     written: Path | None = None
     finding: Finding | None = None
+    non_finding_outcome: Silence | Redesign | None = None
+    rejected_outcome: Rejected | None = None
+    stop_info: tuple[Literal["act_failed", "verify_failed"], str, str | None] | None = None
+    diff: str = ""
+    aep_ctx: dict[str, list[str]] | None = None
     try:
         with aep_session(repo, config.aep) as aep_ctx:
             outcome = examine(repo, config)
             if isinstance(outcome, Rejected):
-                return LoopResult(
-                    status="examine_rejected",
-                    finding=None,
-                    diff=None,
-                    acm_entry=f"EXAMINE REJECTED: {outcome.reason}",
-                )
-            if not isinstance(outcome, Finding):
-                # A bounded silence or a redesign argument is recorded; the ledger
-                # files are named only after the session closes, so not here.
-                entry = record_examination(repo, outcome, grant.revision)
-                return LoopResult(
-                    status="nothing_found" if isinstance(outcome, Silence) else "redesign_proposed",
-                    finding=None,
-                    diff=None,
-                    acm_entry=entry,
-                )
-            finding = outcome
-            finding.grant_revision = grant.revision
-            finding.checkpoint = record_checkpoint(repo, finding)
+                rejected_outcome = outcome
+            elif not isinstance(outcome, Finding):
+                non_finding_outcome = outcome
+            else:
+                finding = outcome
+                finding.grant_revision = grant.revision
+                finding.checkpoint = record_checkpoint(repo, finding)
 
-            ok, reason, original_size, act_in_tok, act_out_tok = act(repo, config, finding)
-            finding.act_input_tokens = act_in_tok
-            finding.act_output_tokens = act_out_tok
-            if not ok:
-                record_stop(repo, finding, "act_failed", reason)
-                return LoopResult(
-                    status="act_failed",
-                    finding=finding,
-                    diff=None,
-                    acm_entry=f"ACT FAILED: {reason}",
-                    cycle_cost_usd=estimate_cycle_cost(config, finding),
-                )
-
-            diff = _get_diff(repo, finding.file)
-            changed_file = repo / finding.file
-            written = changed_file
-            ok, reason = verify(repo, config, changed_file, original_size, baseline_count)
-            if not ok:
-                record_stop(repo, finding, "verify_failed", reason)
-                return LoopResult(
-                    status="verify_failed",
-                    finding=finding,
-                    diff=diff,
-                    acm_entry=f"VERIFY FAILED: {reason}",
-                    cycle_cost_usd=estimate_cycle_cost(config, finding),
-                )
-
-            # REFLECT is an LLM call — inside the AEP session so its session
-            # is captured alongside EXAMINE and ACT.
-            reflection, refl_in_tok, refl_out_tok = reflect(repo, config, finding, diff)
-            finding.reflection = reflection
-            finding.reflect_input_tokens = refl_in_tok
-            finding.reflect_output_tokens = refl_out_tok
+                ok, reason, original_size, act_in_tok, act_out_tok = act(repo, config, finding)
+                finding.act_input_tokens = act_in_tok
+                finding.act_output_tokens = act_out_tok
+                if not ok:
+                    stop_info = ("act_failed", reason, None)
+                else:
+                    diff = _get_diff(repo, finding.file)
+                    changed_file = repo / finding.file
+                    written = changed_file
+                    ok, reason = verify(repo, config, changed_file, original_size, baseline_count)
+                    if not ok:
+                        stop_info = ("verify_failed", reason, diff)
+                    else:
+                        # Post-VERIFY authority boundary: ensure neither the verify command
+                        # nor an external revocation altered goal.md or withdrew the grant.
+                        try:
+                            post_grant = load_grant(repo)
+                            if grant.goal_sha256 and post_grant.goal_sha256 != grant.goal_sha256:
+                                raise GrantError("goal.md changed during cycle; refusing to stage")
+                            if not post_grant.permits(repo, finding.file):
+                                raise GrantError(
+                                    f"grant revision {post_grant.revision} no longer permits {finding.file}"
+                                )
+                        except GrantError as exc:
+                            rollback_file(repo, changed_file)
+                            written = None
+                            stop_info = ("verify_failed", f"refused after VERIFY: {exc}", diff)
+                        else:
+                            # REFLECT is an LLM call — inside the AEP session so its session
+                            # is captured alongside EXAMINE and ACT.
+                            reflection, refl_in_tok, refl_out_tok = reflect(repo, config, finding, diff)
+                            finding.reflection = reflection
+                            finding.reflect_input_tokens = refl_in_tok
+                            finding.reflect_output_tokens = refl_out_tok
     except BudgetExceeded as exc:
+        aep_session_paths = (
+            aep_ctx.get("session_paths", []) if isinstance(aep_ctx, dict) else []
+        )
         if written is not None:
             rollback_file(repo, written)
         if finding is not None and finding.checkpoint:
-            record_stop(repo, finding, "budget_exhausted", str(exc))
+            record_stop(repo, finding, "budget_exhausted", str(exc), aep_session_paths=aep_session_paths)
         return LoopResult(
             status="budget_exhausted",
             finding=None,
             diff=None,
             acm_entry=f"BUDGET: {exc}",
+            aep_session_paths=aep_session_paths,
         )
 
-    # session_paths populated in aep_session’s finally block — contains
+    # session_paths populated in aep_session's finally block — contains
     # all .jsonl files created during this run (EXAMINE + ACT + REFLECT).
     # aep_ctx is None when the session is mocked (tests) — handled gracefully.
     aep_session_paths = (
         aep_ctx.get("session_paths", []) if isinstance(aep_ctx, dict) else []
     )
 
+    if rejected_outcome is not None:
+        return LoopResult(
+            status="examine_rejected",
+            finding=None,
+            diff=None,
+            acm_entry=f"EXAMINE REJECTED: {rejected_outcome.reason}",
+            aep_session_paths=aep_session_paths,
+        )
+    if non_finding_outcome is not None:
+        entry = record_examination(repo, non_finding_outcome, grant.revision, aep_session_paths=aep_session_paths)
+        return LoopResult(
+            status="nothing_found" if isinstance(non_finding_outcome, Silence) else "redesign_proposed",
+            finding=None,
+            diff=None,
+            acm_entry=entry,
+            aep_session_paths=aep_session_paths,
+        )
+    if stop_info is not None:
+        assert finding is not None
+        stop_status, stop_reason, stop_diff = stop_info
+        record_stop(repo, finding, stop_status, stop_reason, aep_session_paths=aep_session_paths)
+        prefix = "ACT FAILED" if stop_status == "act_failed" else "VERIFY FAILED"
+        return LoopResult(
+            status=stop_status,
+            finding=finding,
+            diff=stop_diff,
+            acm_entry=f"{prefix}: {stop_reason}",
+            aep_session_paths=aep_session_paths,
+            cycle_cost_usd=estimate_cycle_cost(config, finding),
+        )
+
+    assert finding is not None
     acm_entry = record(repo, config, finding, diff, aep_session_paths=aep_session_paths)
 
     return LoopResult(

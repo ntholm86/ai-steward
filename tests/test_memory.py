@@ -460,3 +460,11 @@ def test_goal_markers_follow_the_reference_layout() -> None:
     for case in _acm_examples()["goal_markers"]["cases"]:
         assert bounded_goal(case["text"]) == case["current"], case["name"]
 
+
+def test_degraded_registry_with_no_match_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = tmp_path / "work"
+    _git_repo(repo)
+    _register(tmp_path, monkeypatch, tmp_path / "missing-memory")
+    with pytest.raises(MemoryResolutionError, match="degraded memory"):
+        resolve_scope(repo)
+

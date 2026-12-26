@@ -92,13 +92,16 @@ def _root_commits(repo: Path) -> set[str]:
     return {line.strip().lower() for line in result.stdout.splitlines() if line.strip()}
 
 
-def _registered_memories() -> list[Path]:
+def _registered_memories() -> tuple[list[Path], list[str]]:
     registry = _registry_path()
+    if not registry.exists():
+        return [], []
     try:
-        lines = registry.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
-        return []
+        lines = registry.read_text(encoding="utf-8-sig").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise MemoryResolutionError(f"memory registry {registry} is unreadable: {exc}") from exc
     memories: list[Path] = []
+    degraded: list[str] = []
     seen: set[Path] = set()
     for raw in lines:
         entry = raw.strip()
@@ -106,16 +109,20 @@ def _registered_memories() -> list[Path]:
             continue
         memory = Path(entry).expanduser()
         if not memory.is_absolute():
-            _warn(f"ignoring memory registry entry that is not an absolute path: {entry}")
+            msg = f"memory registry entry is not an absolute path: {entry}"
+            _warn(f"ignoring {msg}")
+            degraded.append(msg)
             continue
         if not (memory / ".acm-root").is_file():
-            _warn(f"ignoring registered memory {memory}: missing or has no .acm-root")
+            msg = f"registered memory {memory} is missing or has no .acm-root"
+            _warn(f"ignoring {msg}")
+            degraded.append(msg)
             continue
         real = memory.resolve()
         if real not in seen:
             seen.add(real)
             memories.append(memory)
-    return memories
+    return memories, degraded
 
 
 def _binding_roots(binding: Path) -> set[str] | None:
@@ -133,12 +140,16 @@ def _binding_roots(binding: Path) -> set[str] | None:
 def resolve_scope(repo: Path) -> MemoryScope:
     """Resolve the memory scope for ``repo`` (bound scope dir, else legacy ``.acm``)."""
     legacy = MemoryScope(repo / ".acm", False, None)
-    memories = _registered_memories()
+    memories, degraded = _registered_memories()
     bindings: list[tuple[Path, Path]] = []  # (repository.json, memory root)
     for memory in memories:
         for binding in sorted((memory / "repositories").glob("*/repository.json")):
             bindings.append((binding, memory))
     if not bindings:
+        if degraded:
+            raise MemoryResolutionError(
+                f"degraded memory registry prevented resolution for {repo}: {'; '.join(degraded)}"
+            )
         return legacy
 
     commits = _root_commits(repo)
@@ -148,14 +159,23 @@ def resolve_scope(repo: Path) -> MemoryScope:
     matches: list[tuple[Path, Path]] = []
     for binding, memory in bindings:
         roots = _binding_roots(binding)
-        if roots is None or not (commits & roots):
+        if roots is None:
+            degraded.append(f"unreadable binding {binding}")
+            continue
+        if not (commits & roots):
             continue
         if not binding.parent.resolve().is_relative_to(memory.resolve()):
-            _warn(f"ignoring binding {binding}: scope resolves outside its memory repository")
+            msg = f"binding {binding} resolves outside its memory repository {memory}"
+            _warn(f"ignoring {msg}")
+            degraded.append(msg)
             continue
         matches.append((binding, memory))
 
     if not matches:
+        if degraded:
+            raise MemoryResolutionError(
+                f"degraded memory resolution for {repo} (refusing legacy fallback): {'; '.join(degraded)}"
+            )
         return legacy
     if len(matches) > 1:
         sources = "; ".join(str(binding) for binding, _ in matches)

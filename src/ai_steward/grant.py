@@ -124,6 +124,7 @@ class Grant:
     budget_usd: float
     expires: datetime
     safe_state: str
+    goal_sha256: str = ""
 
     def permits(self, repo: Path, rel_path: str | Path) -> bool:
         """True when the grant allows changing this file in ``repo``.
@@ -259,9 +260,12 @@ def parse_grant(goal_text: str) -> Grant:
 
 def load_grant(repo: Path) -> Grant:
     """Read the current grant for ``repo`` from its goal, or raise :class:`GrantError`."""
+    import dataclasses
+    import hashlib
     try:
         goal = acm_dir(repo) / "goal.md"
-        text = goal.read_text(encoding="utf-8")
+        raw = goal.read_bytes()
+        text = raw.decode("utf-8")
     except (OSError, UnicodeDecodeError, MemoryResolutionError) as exc:
         raise GrantError(f"cannot read the goal for {repo}: {exc}") from exc
-    return parse_grant(text)
+    return dataclasses.replace(parse_grant(text), goal_sha256=hashlib.sha256(raw).hexdigest())

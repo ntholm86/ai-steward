@@ -513,6 +513,60 @@ def test_cycle_cost_nonzero_for_proposed(tmp_path: Path, monkeypatch: pytest.Mon
     expected = 2200 * rate_in + 600 * rate_out
     assert abs(result.cycle_cost_usd - expected) < 1e-9
 
+
+def test_silence_record_preserves_aep_session_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import contextmanager
+
+    _pass_preflight(monkeypatch)
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: _SILENCE)
+
+    @contextmanager
+    def fake_aep_session(_repo: Path, _cfg: object):
+        ctx: dict[str, list[str]] = {}
+        try:
+            yield ctx
+        finally:
+            ctx["session_paths"] = [".acm/evidence/sess-1.jsonl"]
+
+    monkeypatch.setattr("ai_steward.pipeline.loop.aep_session", fake_aep_session)
+    result = run(tmp_path, _reachable_config(tmp_path))
+
+    assert result.status == "nothing_found"
+    assert result.aep_session_paths == [".acm/evidence/sess-1.jsonl"]
+
+
+def test_goal_tampered_during_verify_rolls_back_and_stops(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import dataclasses
+    from ai_steward.grant import Grant
+    from datetime import datetime, timezone
+
+    _git_repo_with_commit(tmp_path)
+    (tmp_path / "f.py").write_text("x = 1\n", encoding="utf-8")
+    _git(tmp_path, "add", "f.py")
+    _git(tmp_path, "commit", "-m", "add f")
+    _pass_preflight(monkeypatch)
+
+    g1 = Grant(revision=1, allowed=("**/*",), blocked=(), budget_usd=1.0,
+               expires=datetime(2999, 1, 1, tzinfo=timezone.utc), safe_state="stop", goal_sha256="aaa")
+    g2 = dataclasses.replace(g1, goal_sha256="bbb")
+    grants = iter([g1, g2])
+    monkeypatch.setattr("ai_steward.pipeline.loop.load_grant", lambda _r: next(grants))
+    monkeypatch.setattr("ai_steward.pipeline.loop.examine", lambda *_a, **_k: dataclasses.replace(_FINDING, file="f.py"))
+
+    def write_f(repo: Path, *_a: object, **_k: object) -> tuple[bool, str, int, int, int]:
+        (repo / "f.py").write_text("x = 2\n", encoding="utf-8")
+        return True, "", 6, 0, 0
+
+    monkeypatch.setattr("ai_steward.pipeline.loop.act", write_f)
+    monkeypatch.setattr("ai_steward.pipeline.loop._get_diff", lambda *_a: "diff")
+    monkeypatch.setattr("ai_steward.pipeline.loop.verify", lambda *_a, **_k: (True, ""))
+
+    result = run(tmp_path, _reachable_config(tmp_path))
+
+    assert result.status == "verify_failed"
+    assert "goal.md changed" in result.acm_entry
+    assert (tmp_path / "f.py").read_text(encoding="utf-8") == "x = 1\n"
+
 # ---------------------------------------------------------------------------
 # Review-branch batching helpers (tier-0, real git in tmp repos)
 # ---------------------------------------------------------------------------

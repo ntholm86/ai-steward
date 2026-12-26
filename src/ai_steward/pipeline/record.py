@@ -195,7 +195,13 @@ def record_checkpoint(repo: Path, finding: Finding) -> str:
     return target.stem if target.parent.name == "records" else heading
 
 
-def record_stop(repo: Path, finding: Finding, status: str, reason: str) -> str:
+def record_stop(
+    repo: Path,
+    finding: Finding,
+    status: str,
+    reason: str,
+    aep_session_paths: list[str] | None = None,
+) -> str:
     """Close a checkpoint whose cycle stopped before staging a change."""
     entry = (
         f"\n---\n\n## {date.today().isoformat()} \u2014 ai-steward stopped: {finding.description}\n\n"
@@ -203,7 +209,13 @@ def record_stop(repo: Path, finding: Finding, status: str, reason: str) -> str:
         f"**Completes:** `{finding.checkpoint}`\n\n"
         "*No change staged; the safe state holds.*\n"
     )
-    write_trail_entry(repo, entry, f"{_trail_slug(finding)}-stopped", authority=_authority(finding))
+    write_trail_entry(
+        repo,
+        entry,
+        f"{_trail_slug(finding)}-stopped",
+        authority=_authority(finding),
+        evidence=tuple(aep_session_paths or ()),
+    )
     return entry
 
 
