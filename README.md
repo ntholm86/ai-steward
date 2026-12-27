@@ -111,7 +111,7 @@ The loop proposes one change, applies it, verifies tests pass, and stages the di
 - Meta-cognitive layer implemented and auto-triggered: LEARN, PROPOSE GOAL, ESCALATE
 - Observable Autonomy structural: AEP ledgers co-located with the trail in the repository's memory (`.acm/` or its bound scope)
 - Operator's Intent structural: EXAMINE reads the memory's `goal.md` before every proposal
-- 218 tests in the v0.1.0 release candidate, mypy-clean, CI on GitHub Actions
+- 295 tests in v0.2.0, mypy-clean, CI on GitHub Actions
 - Cost baseline: ~$0.15–0.20/cycle (EXAMINE + ACT + REFLECT, claude-sonnet-4-5)
 
 **V2 (in progress)** — four closing conditions, from the goal proposal PROPOSE GOAL generated: live multi-cycle run with LEARN firing; external repo run post deletion-guard fix; cost-cap enforcement validated live; compounding-error detection across N≥3 cycles.
@@ -131,7 +131,7 @@ The proxy writes each captured session entry **before** releasing the buffered r
 
 ```bash
 pip install -e ".[dev]"
-pytest          # 218 tests in v0.1.0
+pytest          # 295 tests in v0.2.0
 mypy src/       # type-check
 ```
 
@@ -139,8 +139,8 @@ CI runs both on push via `.github/workflows/ci.yml`.
 
 ## Citation
 
-Use [CITATION.cff](./CITATION.cff). The v0.1.0 archive is
-[10.5281/zenodo.24624976](https://doi.org/10.5281/zenodo.24624976).
+Use [CITATION.cff](./CITATION.cff). The reserved Zenodo deposit for v0.2.0 is
+[10.5281/zenodo.24624976](https://doi.org/10.5281/zenodo.24624976) (verify draft status before publishing).
 
 ---
 

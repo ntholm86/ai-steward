@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## v0.2.0 - 2026-12-27
+
+- **Execution-boundary, rollback, evidence, and CI hardening (295 tests).**
+  `memory.resolve_scope()` fails closed on unreadable registries or degraded
+  resolution instead of falling back to legacy `.acm/`; `act.py` enforces
+  `load_grant()` + `grant.permits()` and rejects symlinks, untracked files,
+  and dirty tracked files before reading contents or calling an LLM; `loop.py`
+  closes `aep_session(...)` before recording Silence/Redesign/Stop so AEP
+  receipts are preserved, rechecks the grant and `goal_sha256` after VERIFY
+  and before staging (rolling back on tamper/revocation), and stages explicit
+  `.acm/` trail/evidence/learning/proposal/escalate files; `cli.py` checks the
+  grant before creating a review branch and commits meta-cognitive reports so
+  multi-cycle loops do not stall; and `release.yml` clones ACM for
+  reference-layout conformance tests.
 
 - **Grant expiry uses trusted time.** A grant's expiry was checked against a
   clock that could not run backwards within one process, so a restart with
